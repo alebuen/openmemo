@@ -1,0 +1,308 @@
+package com.openmemo.glasses.service
+
+import android.content.Context
+import android.media.MediaRecorder
+import android.os.Build
+import android.util.Log
+import com.openmemo.glasses.bluetooth.BluetoothMicRouter
+import com.openmemo.glasses.data.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class RecordingKind(val wire: String) { MEETING("meeting"), ALL_DAY("all_day") }
+
+/** Persisted metadata of one recording (a meeting, or one day of all-day audio). */
+data class RecordingMeta(
+    val id: String,
+    val kind: RecordingKind,
+    val title: String,
+    val startedAtMs: Long,
+    val durationMs: Long = 0,
+    val partCount: Int = 0,
+    val finished: Boolean = false,
+    val uploadedParts: Int = 0,
+    val uploadError: String? = null,
+    val summary: String? = null
+)
+
+data class ActiveRecording(
+    val id: String,
+    val kind: RecordingKind,
+    val title: String,
+    val startedAtMs: Long,
+    val micLabel: String,
+    val pausedForListening: Boolean = false
+)
+
+/**
+ * Records meetings and (optional) all-day audio in parts, inside the app process.
+ * Runs under GlassesForegroundService, which holds the microphone foreground-service type, so
+ * recording can start from a glasses button while the phone stays in the pocket.
+ */
+class RecordingManager(
+    private val context: Context,
+    private val settingsStore: SettingsStore
+) {
+    /** Called for every finished part (upload it). */
+    var onPartFinished: ((meta: RecordingMeta, file: File, part: Int, lastPart: Boolean, partDurationMs: Long) -> Unit)? = null
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val rootDir = (context.getExternalFilesDir("recordings") ?: File(context.filesDir, "recordings")).apply { mkdirs() }
+
+    private val _active = MutableStateFlow<ActiveRecording?>(null)
+    val active: StateFlow<ActiveRecording?> = _active.asStateFlow()
+
+    private val _recordings = MutableStateFlow(loadAll())
+    val recordings: StateFlow<List<RecordingMeta>> = _recordings.asStateFlow()
+
+    private var loopJob: Job? = null
+    /** Wakes the record loop whenever [_active] changes (stop, pause, resume, switch). */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
+    private class ClosedPart(val file: File, val part: Int, val durationMs: Long)
+
+    /** Starts all-day recording on app start if the user enabled it. */
+    fun restoreAllDay() {
+        if (settingsStore.settings.value.allDayEnabled && _active.value == null) startAllDay()
+    }
+
+    fun startMeeting(title: String? = null) {
+        if (_active.value?.kind == RecordingKind.MEETING) return
+        val now = System.currentTimeMillis()
+        val id = "meeting-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
+        val name = title?.takeIf { it.isNotBlank() } ?: ("Meeting " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)))
+        saveMeta(RecordingMeta(id, RecordingKind.MEETING, name, now))
+        start(ActiveRecording(id, RecordingKind.MEETING, name, now, micLabel(settingsStore.settings.value.meetingUseGlassesMic)))
+    }
+
+    /** Stops a meeting (and returns to all-day recording if that is enabled). */
+    fun stopMeeting() {
+        if (_active.value?.kind != RecordingKind.MEETING) return
+        setActive(null)
+        restoreAllDay()
+    }
+
+    fun toggleMeeting() = if (_active.value?.kind == RecordingKind.MEETING) stopMeeting() else startMeeting()
+
+    fun setAllDayEnabled(enabled: Boolean) {
+        settingsStore.update { it.copy(allDayEnabled = enabled) }
+        val current = _active.value
+        if (enabled && current == null) startAllDay()
+        if (!enabled && current?.kind == RecordingKind.ALL_DAY) setActive(null)
+    }
+
+    /** Frees the microphone for a voice command. Call [resumeAfterListening] (or stop) afterwards. */
+    suspend fun pauseForListening() {
+        val current = _active.value ?: return
+        setActive(current.copy(pausedForListening = true))
+        withTimeoutOrNull(3_000L) { while (recorder != null) delay(50) }
+    }
+
+    fun resumeAfterListening() {
+        val current = _active.value ?: return
+        if (current.pausedForListening) setActive(current.copy(pausedForListening = false))
+    }
+
+    fun attachSummary(recordingId: String, summary: String) =
+        updateMeta(recordingId) { it.copy(summary = summary) }
+
+    fun markPartUploaded(recordingId: String) =
+        updateMeta(recordingId) { it.copy(uploadedParts = it.uploadedParts + 1, uploadError = null) }
+
+    fun markUploadError(recordingId: String, error: String) =
+        updateMeta(recordingId) { it.copy(uploadError = error) }
+
+    fun delete(meta: RecordingMeta) {
+        if (_active.value?.id == meta.id) return
+        File(rootDir, meta.id).deleteRecursively()
+        _recordings.value = _recordings.value.filter { it.id != meta.id }
+    }
+
+    private fun startAllDay() {
+        val now = System.currentTimeMillis()
+        val id = "allday-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))
+        val existing = _recordings.value.firstOrNull { it.id == id }
+        if (existing == null) {
+            val title = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now))
+            saveMeta(RecordingMeta(id, RecordingKind.ALL_DAY, title, now))
+        }
+        start(ActiveRecording(id, RecordingKind.ALL_DAY, existing?.title ?: id, now, micLabel(settingsStore.settings.value.allDayUseGlassesMic)))
+    }
+
+    private fun setActive(value: ActiveRecording?) {
+        _active.value = value
+        wake.trySend(Unit)
+    }
+
+    private fun start(rec: ActiveRecording) {
+        val previous = loopJob
+        setActive(rec)
+        // The previous loop sees the id change, closes its part and exits before we take the mic.
+        loopJob = scope.launch {
+            previous?.join()
+            recordLoop(rec)
+        }
+    }
+
+    /**
+     * Records parts until [_active] no longer points at [rec]. A part closed for a voice command is
+     * held back until we know whether the recording resumes (not last) or was stopped (last part).
+     */
+    private suspend fun recordLoop(rec: ActiveRecording) {
+        val s = settingsStore.settings.value
+        val glassesMic = if (rec.kind == RecordingKind.MEETING) s.meetingUseGlassesMic else s.allDayUseGlassesMic
+        val chunkMs = s.recorderChunkMinutes.coerceIn(1, 60) * 60_000L
+        var held: ClosedPart? = null
+        while (true) {
+            val current = _active.value
+            if (current == null || current.id != rec.id) {
+                held?.let { emitPart(rec, it, lastPart = true) }
+                return
+            }
+            if (current.pausedForListening) {
+                wake.receive()
+                continue
+            }
+            held?.let { emitPart(rec, it, lastPart = false) }
+            held = null
+            val closed = recordOnePart(rec, glassesMic, chunkMs, current) ?: return
+            val after = _active.value
+            when {
+                after == null || after.id != rec.id -> { emitPart(rec, closed, lastPart = true); return }
+                after.pausedForListening -> held = closed
+                else -> emitPart(rec, closed, lastPart = false)
+            }
+        }
+    }
+
+    /** Records until the chunk length passes or [_active] changes. Null if the mic could not start. */
+    private suspend fun recordOnePart(rec: ActiveRecording, glassesMic: Boolean, chunkMs: Long, current: ActiveRecording): ClosedPart? {
+        val part = metaOf(rec.id)!!.partCount + 1
+        val file = File(File(rootDir, rec.id), "part%03d.m4a".format(part))
+        if (!startPart(file, glassesMic)) {
+            updateMeta(rec.id) { it.copy(uploadError = "Microphone unavailable") }
+            if (_active.value?.id == rec.id) setActive(null)
+            return null
+        }
+        val startedAt = System.currentTimeMillis()
+        withTimeoutOrNull(chunkMs) { while (_active.value == current) wake.receive() }
+        stopPart()
+        val durationMs = System.currentTimeMillis() - startedAt
+        updateMeta(rec.id) { it.copy(partCount = part, durationMs = it.durationMs + durationMs) }
+        return ClosedPart(file, part, durationMs)
+    }
+
+    private fun emitPart(rec: ActiveRecording, closed: ClosedPart, lastPart: Boolean) {
+        // All-day recordings are summarized by schedule on the service, never "finished".
+        val last = lastPart && rec.kind == RecordingKind.MEETING
+        val meta = if (last) updateMeta(rec.id) { it.copy(finished = true) } else metaOf(rec.id)!!
+        onPartFinished?.invoke(meta, closed.file, closed.part, last, closed.durationMs)
+    }
+
+    // --- MediaRecorder -------------------------------------------------------------------------
+
+    @Volatile
+    private var recorder: MediaRecorder? = null
+    private var usingGlassesMic = false
+
+    private fun startPart(file: File, glassesMic: Boolean): Boolean {
+        file.parentFile!!.mkdirs()
+        usingGlassesMic = glassesMic && BluetoothMicRouter.acquireGlassesMic(context)
+        val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        return try {
+            r.setAudioSource(if (usingGlassesMic) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(16_000)
+            r.setAudioEncodingBitRate(32_000)
+            r.setOutputFile(file.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            Log.i(TAG, "recording ${file.name} (glassesMic=$usingGlassesMic)")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "recorder start failed: ${e.message}")
+            r.release()
+            releaseMic()
+            false
+        }
+    }
+
+    private fun stopPart() {
+        val r = recorder ?: return
+        recorder = null
+        runCatching { r.stop() }.onFailure { Log.w(TAG, "recorder stop: ${it.message}") }
+        r.release()
+        releaseMic()
+    }
+
+    private fun releaseMic() {
+        if (usingGlassesMic) BluetoothMicRouter.releaseGlassesMic(context)
+        usingGlassesMic = false
+    }
+
+    private fun micLabel(glasses: Boolean) = if (glasses) "Glasses mic" else "Phone mic"
+
+    // --- Metadata --------------------------------------------------------------------------------
+
+    private fun metaOf(id: String) = _recordings.value.firstOrNull { it.id == id }
+
+    @Synchronized
+    private fun updateMeta(id: String, transform: (RecordingMeta) -> RecordingMeta): RecordingMeta {
+        val updated = transform(metaOf(id)!!)
+        saveMeta(updated)
+        return updated
+    }
+
+    @Synchronized
+    private fun saveMeta(meta: RecordingMeta) {
+        val dir = File(rootDir, meta.id).apply { mkdirs() }
+        File(dir, "meta.json").writeText(toJson(meta).toString())
+        val others = _recordings.value.filter { it.id != meta.id }
+        _recordings.value = (others + meta).sortedByDescending { it.startedAtMs }
+    }
+
+    private fun loadAll(): List<RecordingMeta> =
+        rootDir.listFiles { f -> f.isDirectory }.orEmpty()
+            .mapNotNull { dir -> File(dir, "meta.json").takeIf { it.exists() }?.let { fromJson(JSONObject(it.readText())) } }
+            .sortedByDescending { it.startedAtMs }
+
+    private fun toJson(m: RecordingMeta) = JSONObject()
+        .put("id", m.id).put("kind", m.kind.name).put("title", m.title).put("startedAtMs", m.startedAtMs)
+        .put("durationMs", m.durationMs).put("partCount", m.partCount).put("finished", m.finished)
+        .put("uploadedParts", m.uploadedParts).put("uploadError", m.uploadError).put("summary", m.summary)
+
+    private fun fromJson(o: JSONObject) = RecordingMeta(
+        id = o.getString("id"),
+        kind = RecordingKind.valueOf(o.getString("kind")),
+        title = o.getString("title"),
+        startedAtMs = o.getLong("startedAtMs"),
+        durationMs = o.optLong("durationMs"),
+        partCount = o.optInt("partCount"),
+        // A meeting interrupted by a crash is closed on next start so its parts still upload.
+        finished = o.optBoolean("finished") || RecordingKind.valueOf(o.getString("kind")) == RecordingKind.MEETING,
+        uploadedParts = o.optInt("uploadedParts"),
+        uploadError = o.optString("uploadError").takeIf { o.has("uploadError") && it.isNotEmpty() },
+        summary = o.optString("summary").takeIf { o.has("summary") && it.isNotEmpty() }
+    )
+
+    companion object {
+        const val TAG = "OpenMemoRecorder"
+
+    }
+}

@@ -1,0 +1,27 @@
+# Private plugins (personal build only). Never committed; see docs/PLUGINS.md.
+local-plugins/
+
+# Build output
+.gradle/
+build/
+app/build/
+local.properties
+
+# Mock AI service runtime files
+tools/mock-ai-service/.venv/
+tools/mock-ai-service/uploads/
+
+# Private notes (reverse-engineering logs, device-specific briefs). Never committed.
+private-notes/
+
+# IDE / Kotlin caches
+.kotlin/
+.idea/
+*.iml
+
+# Build artifacts
+*.apk
+*.aab
+
+# Python caches
+__pycache__/

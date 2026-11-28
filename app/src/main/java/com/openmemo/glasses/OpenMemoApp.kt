@@ -1,0 +1,71 @@
+package com.openmemo.glasses
+
+import android.app.Application
+import com.openmemo.glasses.ai.TeleprompterVoiceFollower
+import com.openmemo.glasses.ai.VoiceAiEngine
+import com.openmemo.glasses.bluetooth.GlassesTransport
+import com.openmemo.glasses.data.SettingsStore
+import com.openmemo.glasses.miniapps.MiniAppRepository
+import com.openmemo.glasses.plugins.Plugins
+import com.openmemo.glasses.service.CalendarSyncManager
+import com.openmemo.glasses.service.GlassesScreenshotManager
+import com.openmemo.glasses.ai.AiInbox
+import com.openmemo.glasses.ai.AiServiceClient
+import com.openmemo.glasses.ai.AssistantController
+import com.openmemo.glasses.ai.ReplyPlayer
+import com.openmemo.glasses.data.SecretStore
+import com.openmemo.glasses.service.RecordingManager
+import com.openmemo.glasses.service.UploadQueue
+
+class OpenMemoApp : Application() {
+    lateinit var settingsStore: SettingsStore
+        private set
+    lateinit var transport: GlassesTransport
+        private set
+    lateinit var voiceAi: VoiceAiEngine
+        private set
+    lateinit var teleprompterVoice: TeleprompterVoiceFollower
+        private set
+    lateinit var miniAppRepo: MiniAppRepository
+        private set
+    lateinit var calendarSync: CalendarSyncManager
+        private set
+    lateinit var screenshotManager: GlassesScreenshotManager
+        private set
+    lateinit var secretStore: SecretStore
+        private set
+    lateinit var aiClient: AiServiceClient
+        private set
+    lateinit var aiInbox: AiInbox
+        private set
+    lateinit var recordings: RecordingManager
+        private set
+    lateinit var uploads: UploadQueue
+        private set
+    lateinit var assistant: AssistantController
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        settingsStore = SettingsStore(this)
+        transport = GlassesTransport(this, settingsStore)
+        voiceAi = VoiceAiEngine(this, settingsStore, transport)
+        teleprompterVoice = TeleprompterVoiceFollower(this, settingsStore)
+        miniAppRepo = MiniAppRepository(this)
+        calendarSync = CalendarSyncManager(this, settingsStore, transport)
+        screenshotManager = GlassesScreenshotManager(this, transport)
+        secretStore = SecretStore(this)
+        aiClient = AiServiceClient(this, settingsStore, secretStore)
+        aiInbox = AiInbox(this)
+        recordings = RecordingManager(this, settingsStore)
+        uploads = UploadQueue(this, settingsStore, aiClient, recordings)
+        assistant = AssistantController(
+            settingsStore, transport, voiceAi, aiClient, aiInbox,
+            ReplyPlayer(this, settingsStore, transport), recordings, uploads
+        )
+        aiClient.restart()
+        Plugins.all.forEach { it.start(this) }
+        // Reconnect to the last glasses on every process start (incl. right after an app update)
+        transport.autoReconnect()
+    }
+}

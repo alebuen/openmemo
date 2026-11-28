@@ -1,0 +1,303 @@
+package com.openmemo.glasses.service
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.media.AudioManager
+import android.util.Log
+import android.view.KeyEvent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.openmemo.glasses.HardwareKeyBus
+import com.openmemo.glasses.MainActivity
+import com.openmemo.glasses.OpenMemoApp
+import com.openmemo.glasses.bluetooth.ConnectionState
+import com.openmemo.glasses.bluetooth.GlassesEvent
+import com.openmemo.glasses.data.LongPressAction
+import com.openmemo.glasses.data.GlassesShortcut
+import com.openmemo.glasses.protocol.MemoProtocol
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Foreground service that keeps the Bluetooth SPP link alive, updates the status notification,
+ * holds microphone foreground eligibility so glasses-triggered Voice AI isn't silenced by Android,
+ * and routes glasses temple long-press (0x0C/0x20) & wake-menu shortcuts.
+ */
+class GlassesForegroundService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    companion object {
+        private const val CHANNEL_ID = "openmemo_glasses_link"
+        private const val NOTIF_ID = 1001
+        const val ACTION_SNAP_GLASSES = "com.openmemo.glasses.ACTION_SNAP_GLASSES"
+        const val ACTION_DEBUG_UTTERANCE = "com.openmemo.glasses.DEBUG_UTTERANCE"
+        const val ACTION_DEBUG_SHORTCUT = "com.openmemo.glasses.DEBUG_SHORTCUT"
+        const val ACTION_DEBUG_AI_CONFIG = "com.openmemo.glasses.DEBUG_AI_CONFIG"
+
+        fun start(context: Context) {
+            val intent = Intent(context, GlassesForegroundService::class.java)
+            context.startForegroundService(intent)
+        }
+    }
+
+    private val snapReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val app = application as OpenMemoApp
+            when (intent?.action) {
+                ACTION_SNAP_GLASSES -> app.screenshotManager.captureScreenshot()
+                // Debug builds only: simulate glasses input from adb for end-to-end tests.
+                ACTION_DEBUG_UTTERANCE -> if (isDebuggable()) app.assistant.onUtterance(intent.getStringExtra("text").orEmpty())
+                ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
+                ACTION_DEBUG_AI_CONFIG -> if (isDebuggable()) {
+                    app.settingsStore.update { it.copy(aiServiceUrl = intent.getStringExtra("url").orEmpty()) }
+                    app.secretStore.aiApiKey = intent.getStringExtra("key").orEmpty()
+                    app.aiClient.restart()
+                }
+            }
+        }
+    }
+
+    private fun isDebuggable() = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannel()
+        startForegroundWithTypes("Standby — tap to connect")
+        ContextCompat.registerReceiver(
+            this,
+            snapReceiver,
+            IntentFilter().apply {
+                addAction(ACTION_SNAP_GLASSES)
+                addAction(ACTION_DEBUG_UTTERANCE)
+                addAction(ACTION_DEBUG_SHORTCUT)
+                addAction(ACTION_DEBUG_AI_CONFIG)
+            },
+            ContextCompat.RECEIVER_EXPORTED
+        )
+
+        val app = application as OpenMemoApp
+        // Recording needs this service's microphone foreground type, so it starts here.
+        app.recordings.restoreAllDay()
+        var lastConnState = ConnectionState.DISCONNECTED
+        scope.launch {
+            app.transport.status.collect { st ->
+                if (st.state == ConnectionState.CONNECTED && lastConnState != ConnectionState.CONNECTED) {
+                    val panel = app.settingsStore.settings.value.shortcutsPanel
+                    app.transport.sendNoWait(MemoProtocol.setShortcutsPanel(panel[0].id, panel[1].id, panel[2].id))
+                    if (app.settingsStore.settings.value.calendarSyncEnabled) {
+                        scope.launch { app.calendarSync.syncToGlasses() }
+                    }
+                }
+                lastConnState = st.state
+                val text = when (st.state) {
+                    ConnectionState.CONNECTED -> {
+                        val bat = st.batteryPercent?.let { " · $it%" } ?: ""
+                        "Connected to ${st.deviceName}$bat"
+                    }
+                    ConnectionState.CONNECTING -> "Connecting to ${st.deviceName}..."
+                    ConnectionState.PROBING -> "Probing ${st.deviceName}..."
+                    ConnectionState.ERROR -> "Error: ${st.lastError.take(60)}"
+                    ConnectionState.DISCONNECTED -> "Disconnected"
+                }
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.notify(NOTIF_ID, buildNotification(text))
+            }
+        }
+
+        scope.launch {
+            app.transport.events.collect { event ->
+                when (event) {
+                    is GlassesEvent.KwsTriggered -> {
+                        handleGlassesLongPress(app)
+                    }
+                    is GlassesEvent.ShortcutPressed -> handleShortcut(app, event.shortcutId)
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    /** A slot was picked on the glasses shortcuts panel (0x01/0x34). */
+    private fun handleShortcut(app: OpenMemoApp, id: Int) {
+        Log.i("OpenMemoShortcut", "glasses shortcut $id")
+        val audio = getSystemService(AudioManager::class.java)
+        when (GlassesShortcut.byId(id)) {
+            GlassesShortcut.ASK_AI -> app.assistant.onGlassesTrigger()
+            GlassesShortcut.RECORD_MEETING -> app.assistant.toggleMeetingFromGlasses()
+            GlassesShortcut.PLAY_PAUSE -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            GlassesShortcut.PREVIOUS -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            GlassesShortcut.NEXT -> mediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT)
+            GlassesShortcut.VOLUME_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
+            GlassesShortcut.VOLUME_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
+            GlassesShortcut.MUTE -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0)
+            GlassesShortcut.BRIGHTNESS_UP -> changeBrightness(app, +10)
+            GlassesShortcut.BRIGHTNESS_DOWN -> changeBrightness(app, -10)
+            null -> Log.i("OpenMemoShortcut", "shortcut $id not handled by OpenMemo")
+        }
+    }
+
+    private fun mediaKey(audio: AudioManager, code: Int) {
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    private fun changeBrightness(app: OpenMemoApp, delta: Int) {
+        app.settingsStore.update { it.copy(brightness = (it.brightness + delta).coerceIn(0, 100)) }
+        val s = app.settingsStore.settings.value
+        app.transport.sendNoWait(MemoProtocol.setDisplaySettings(s.brightness, s.verticalPosition, s.focalDistance))
+    }
+
+    private fun handleGlassesLongPress(app: OpenMemoApp) {
+        val cfg = app.settingsStore.settings.value
+        // If a replyable notification arrived recently, long-pressing temple triggers hands-free Voice Dictate Reply!
+        val replyTarget = if (cfg.notifTempleVoiceReply) NotificationBridge.getRecentReplyTarget(45_000L) else null
+        if (replyTarget != null) {
+            app.voiceAi.startVoiceTurn(
+                fromGlassesButton = true,
+                promptHeader = "Reply: ${replyTarget.title.take(18)}",
+                listeningHint = "Speak reply to ${replyTarget.title} (or say 'dismiss')"
+            ) { spoken ->
+                handleVoiceReplyTranscript(app, replyTarget, spoken)
+            }
+            return
+        }
+
+        when (cfg.longPressAction) {
+            LongPressAction.ASK_AI -> app.assistant.onGlassesTrigger()
+            LongPressAction.TOGGLE_MEETING -> {
+                app.transport.sendNoWait(MemoProtocol.voiceAiClose())
+                app.assistant.toggleMeetingFromGlasses()
+            }
+            LongPressAction.DISMISS_NATIVE_UI -> {
+                app.transport.sendNoWait(MemoProtocol.voiceAiClose())
+                NotificationBridge.clearAllOnGlasses(app)
+            }
+            LongPressAction.NEXT_PAGE -> {
+                app.transport.sendNoWait(MemoProtocol.voiceAiClose())
+                HardwareKeyBus.pageTurnEvents.tryEmit(1)
+            }
+        }
+    }
+
+    private fun handleVoiceReplyTranscript(app: OpenMemoApp, target: CapturedNotification, rawSpoken: String) {
+        val spoken = rawSpoken.trim()
+        val lower = spoken.lowercase()
+        val isDismiss = lower in setOf("dismiss", "cancel", "close", "בטל", "סגור", "מחק")
+        if (isDismiss) {
+            NotificationBridge.dismissNotification(app, target)
+            scope.launch {
+                app.transport.showTextOnGlasses("Notification dismissed", "Notifs", useNotificationChannel = false)
+                delay(1800L)
+                app.transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+            }
+            return
+        }
+
+        // Allow saying a preset number ("1".."9") to pick from predefined quick replies
+        val presetIdx = spoken.toIntOrNull()?.minus(1)
+        val quickReplies = app.settingsStore.settings.value.quickReplies
+        val replyText = if (presetIdx != null && presetIdx in quickReplies.indices) {
+            quickReplies[presetIdx]
+        } else {
+            spoken
+        }
+
+        val ok = NotificationBridge.sendDirectReply(this, target, replyText)
+        scope.launch {
+            if (ok) {
+                app.transport.sendAckTracked(MemoProtocol.clearAllNotifications(), waitAck = false)
+                app.transport.showTextOnGlasses(
+                    text = "Sent to ${target.title}:\n$replyText",
+                    title = "Replied",
+                    useNotificationChannel = false
+                )
+            } else {
+                app.transport.showTextOnGlasses("Reply failed", "Notifs", useNotificationChannel = false)
+            }
+            delay(2800L)
+            app.transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+        }
+    }
+
+    private fun startForegroundWithTypes(text: String) {
+        val notif = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            val hasBt = ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+            var types = 0
+            if (hasBt) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (hasMic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (types == 0) types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            ServiceCompat.startForeground(this, NOTIF_ID, notif, types)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SNAP_GLASSES) {
+            (application as OpenMemoApp).screenshotManager.captureScreenshot()
+        }
+        startForegroundWithTypes(
+            if ((application as OpenMemoApp).transport.status.value.state == ConnectionState.CONNECTED) {
+                "Connected to ${(application as OpenMemoApp).transport.status.value.deviceName}"
+            } else {
+                "Standby — tap to connect"
+            }
+        )
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(snapReceiver) }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun ensureChannel() {
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            "OpenMemo Glasses Link",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val pi = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("OpenMemo Glasses")
+            .setContentText(text)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+}

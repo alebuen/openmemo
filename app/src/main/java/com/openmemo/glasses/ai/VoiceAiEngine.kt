@@ -1,0 +1,172 @@
+package com.openmemo.glasses.ai
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Log
+import com.openmemo.glasses.bluetooth.BluetoothMicRouter
+import com.openmemo.glasses.bluetooth.GlassesTransport
+import com.openmemo.glasses.data.SettingsStore
+import com.openmemo.glasses.protocol.HebrewGlyphEngine
+import com.openmemo.glasses.protocol.MemoProtocol
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class VoiceAiPhase { IDLE, LISTENING, ERROR }
+
+data class VoiceAiState(
+    val phase: VoiceAiPhase = VoiceAiPhase.IDLE,
+    val partialTranscript: String = "",
+    val lastError: String = ""
+)
+
+/**
+ * One speech-to-text turn on the phone (Android SpeechRecognizer, Hebrew/English), using the glasses
+ * Bluetooth mic when available and showing "Listening…" + live partial text on the glasses.
+ */
+class VoiceAiEngine(
+    private val context: Context,
+    private val settingsStore: SettingsStore,
+    private val transport: GlassesTransport
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var turnEnd: (() -> Unit)? = null
+
+    private val _state = MutableStateFlow(VoiceAiState())
+    val state: StateFlow<VoiceAiState> = _state.asStateFlow()
+
+    /**
+     * Listens once and calls [onTranscript] with the recognized text.
+     * [onTurnEnd] always runs when the turn is over (text, silence or error), before [onTranscript].
+     */
+    fun startVoiceTurn(
+        fromGlassesButton: Boolean = false,
+        promptHeader: String = "AI",
+        listeningHint: String? = null,
+        onTurnEnd: (() -> Unit)? = null,
+        onTranscript: (String) -> Unit
+    ) {
+        mainHandler.post {
+            endTurn()
+            turnEnd = onTurnEnd
+            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                fail("Speech recognition unavailable", fromGlassesButton)
+                return@post
+            }
+            _state.value = VoiceAiState(phase = VoiceAiPhase.LISTENING)
+            val routedBtMic = settingsStore.settings.value.recorderUseBluetoothMic && BluetoothMicRouter.acquireGlassesMic(context)
+            scope.launch { showListening(fromGlassesButton, promptHeader, listeningHint) }
+            // Give the Bluetooth SCO link time to open before the recognizer grabs the mic.
+            mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript) }, if (routedBtMic) 2800L else 0L)
+        }
+    }
+
+    fun stopListening() = mainHandler.post {
+        if (_state.value.phase == VoiceAiPhase.LISTENING) _state.value = VoiceAiState()
+        endTurn()
+    }
+
+    private suspend fun showListening(fromGlassesButton: Boolean, header: String, hint: String?) {
+        if (fromGlassesButton) {
+            // Close MemoMind's own assistant UI so it doesn't time out with its own error message.
+            transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = true, timeoutMs = 800L)
+            delay(600L)
+        }
+        transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
+    }
+
+    private fun listen(fromGlassesButton: Boolean, onTranscript: (String) -> Unit) {
+        if (_state.value.phase != VoiceAiPhase.LISTENING) return
+        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        recognizer = sr
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { Log.d(TAG, "ready") }
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+            override fun onError(error: Int) {
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No speech heard"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out"
+                    SpeechRecognizer.ERROR_AUDIO -> "Microphone error"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed"
+                    else -> "Speech error ($error)"
+                }
+                Log.w(TAG, "recognizer error $error")
+                fail(msg, fromGlassesButton)
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = firstResult(partialResults)
+                if (partial.isEmpty() || partial == _state.value.partialTranscript) return
+                _state.value = _state.value.copy(partialTranscript = partial)
+                if (fromGlassesButton) scope.launch { showPartial(partial) }
+            }
+
+            override fun onResults(results: Bundle?) {
+                val text = firstResult(results)
+                Log.i(TAG, "heard: $text")
+                _state.value = VoiceAiState(partialTranscript = text)
+                endTurn()
+                if (text.isNotEmpty()) onTranscript(text)
+                else if (fromGlassesButton) scope.launch { transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false) }
+            }
+        })
+        val lang = settingsStore.settings.value.aiLanguage
+        sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            if (lang != "auto") {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+            }
+        })
+    }
+
+    private suspend fun showPartial(partial: String) {
+        transport.ensureGlyphsForText(partial)
+        val shaped = HebrewGlyphEngine.shapeForGlasses(partial, settingsStore.settings.value.visualRtlOrder)
+        transport.sendAckTracked(MemoProtocol.sendLiveTextLines(listOf("You:", shaped)), waitAck = false)
+    }
+
+    private fun fail(message: String, showOnGlasses: Boolean) {
+        _state.value = VoiceAiState(phase = VoiceAiPhase.ERROR, lastError = message)
+        endTurn()
+        if (showOnGlasses) scope.launch { transport.showTextOnGlasses(message, "AI", useNotificationChannel = false) }
+    }
+
+    /** Releases the recognizer and mic, then runs the turn-end callback once. Main thread. */
+    private fun endTurn() {
+        recognizer?.let { runCatching { it.stopListening() }; it.destroy() }
+        recognizer = null
+        BluetoothMicRouter.releaseGlassesMic(context)
+        val end = turnEnd
+        turnEnd = null
+        end?.invoke()
+    }
+
+    private fun firstResult(bundle: Bundle?): String = TeleprompterVoiceFollower.cleanSpeechText(
+        bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+    )
+
+    private companion object {
+        const val TAG = "OpenMemoVoice"
+    }
+}

@@ -1,0 +1,394 @@
+package com.openmemo.glasses.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.openmemo.glasses.OpenMemoApp
+import com.openmemo.glasses.data.AppTab
+import com.openmemo.glasses.data.GlassesShortcut
+import com.openmemo.glasses.data.LongPressAction
+import com.openmemo.glasses.protocol.DataPackage
+import com.openmemo.glasses.protocol.MemoProtocol
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+enum class SettingsPage(val title: String) {
+    HOME("Settings"),
+    GLASSES("Glasses"),
+    AI_SERVICE("AI service"),
+    RECORDINGS("Recordings"),
+    NOTIFICATIONS("Notifications"),
+    APP_LAYOUT("App layout"),
+    ADVANCED("Advanced")
+}
+
+@Composable
+fun SettingsPageScreen(app: OpenMemoApp, page: SettingsPage, onOpen: (SettingsPage) -> Unit, onBack: () -> Unit) {
+    if (page == SettingsPage.NOTIFICATIONS) {
+        // The notifications screen has its own scrolling layout.
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader(page.title, onBack)
+            NotificationsScreen(app)
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        ScreenHeader(page.title, onBack)
+        Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (page) {
+                SettingsPage.HOME -> SettingsHome(onOpen)
+                SettingsPage.GLASSES -> GlassesSettings(app)
+                SettingsPage.AI_SERVICE -> AiServiceSettings(app)
+                SettingsPage.RECORDINGS -> RecordingSettings(app)
+                SettingsPage.APP_LAYOUT -> AppLayoutSettings(app)
+                SettingsPage.ADVANCED -> AdvancedSettings(app)
+                SettingsPage.NOTIFICATIONS -> Unit
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
+    GroupCard {
+        NavRow("Glasses", "Shortcuts panel, temple button, display", Icons.Default.Visibility) { onOpen(SettingsPage.GLASSES) }
+        RowDivider()
+        NavRow("AI service", "Server address, key, voice", Icons.Default.AutoAwesome) { onOpen(SettingsPage.AI_SERVICE) }
+        RowDivider()
+        NavRow("Recordings", "Microphone, uploads", Icons.Default.FiberManualRecord) { onOpen(SettingsPage.RECORDINGS) }
+        RowDivider()
+        NavRow("Notifications", "Which apps reach the glasses", Icons.Default.Notifications) { onOpen(SettingsPage.NOTIFICATIONS) }
+        RowDivider()
+        NavRow("App layout", "Tabs, order, start page", Icons.Default.ViewQuilt) { onOpen(SettingsPage.APP_LAYOUT) }
+        RowDivider()
+        NavRow("Advanced", "Hebrew glyphs, packet log, protocol lab", Icons.Default.Build) { onOpen(SettingsPage.ADVANCED) }
+    }
+}
+
+/** Sends a setting to the glasses and reports whether the glasses acknowledged it. */
+private class GlassesApply(private val app: OpenMemoApp, private val scope: CoroutineScope) {
+    var result by mutableStateOf<String?>(null)
+
+    fun send(pkg: DataPackage) {
+        scope.launch {
+            result = "Sending…"
+            val ack = app.transport.sendAckTracked(pkg, waitAck = true, timeoutMs = 3000L)
+            val status = ack?.bodyFields?.firstOrNull()?.asUint8()
+            result = when {
+                ack == null -> "Not confirmed (glasses connected?)"
+                status == null || status == 0 -> "Applied ✓"
+                else -> "Rejected by glasses (code $status)"
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberGlassesApply(app: OpenMemoApp): GlassesApply {
+    val scope = rememberCoroutineScope()
+    return remember { GlassesApply(app, scope) }
+}
+
+@Composable
+private fun ApplyResult(apply: GlassesApply) {
+    val text = apply.result ?: return
+    val color = when {
+        text.startsWith("Applied") -> HudGreen
+        text == "Sending…" -> TextMuted
+        else -> WarnAmber
+    }
+    Text(text, color = color, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+}
+
+@Composable
+private fun GlassesSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    val panelApply = rememberGlassesApply(app)
+    val displayApply = rememberGlassesApply(app)
+
+    SectionLabel("Shortcuts panel")
+    GroupCard {
+        listOf("Left", "Middle", "Right").forEachIndexed { slot, name ->
+            if (slot > 0) RowDivider()
+            ChoiceRow(name, GlassesShortcut.entries, s.shortcutsPanel[slot], label = { it.label }) { choice ->
+                val panel = s.shortcutsPanel.toMutableList().also { it[slot] = choice }
+                app.settingsStore.update { it.copy(shortcutsPanel = panel) }
+                panelApply.send(MemoProtocol.setShortcutsPanel(panel[0].id, panel[1].id, panel[2].id))
+            }
+        }
+        ApplyResult(panelApply)
+    }
+
+    SectionLabel("Temple button")
+    GroupCard {
+        ChoiceRow("Long press", LongPressAction.entries, s.longPressAction, label = { it.label }) { v ->
+            app.settingsStore.update { it.copy(longPressAction = v) }
+        }
+        Text(
+            "The glasses firmware has no per-gesture setting (single/double click); long press is handled by OpenMemo.",
+            color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp)
+        )
+    }
+
+    SectionLabel("Display")
+    GroupCard {
+        SwitchRow("Wake on head-up", s.headUpWake) { v ->
+            app.settingsStore.update { it.copy(headUpWake = v) }
+            displayApply.send(MemoProtocol.setHeadUpWake(v))
+        }
+        RowDivider()
+        SwitchRow("Wear detection", s.wearDetection) { v ->
+            app.settingsStore.update { it.copy(wearDetection = v) }
+            displayApply.send(MemoProtocol.setWearDetection(v))
+        }
+        RowDivider()
+        ChoiceRow("Clock style", listOf(1, 2, 3), s.dashboardTimeStyle, label = { listOf("Minimal", "Standard", "Detailed")[it - 1] }) { v ->
+            app.settingsStore.update { it.copy(dashboardTimeStyle = v) }
+            displayApply.send(MemoProtocol.setDashboardTimeStyle(v))
+        }
+        RowDivider()
+        DisplaySliders(app)
+        ApplyResult(displayApply)
+    }
+
+    SectionLabel("Other")
+    GroupCard {
+        SwitchRow("Glasses wake word", s.kwsWakeup) { v ->
+            app.settingsStore.update { it.copy(kwsWakeup = v) }
+            displayApply.send(MemoProtocol.setKwsWakeupEnabled(v))
+        }
+        RowDivider()
+        SwitchRow("Sync phone calendar on connect", s.calendarSyncEnabled) { v ->
+            app.settingsStore.update { it.copy(calendarSyncEnabled = v) }
+        }
+    }
+}
+
+@Composable
+private fun DisplaySliders(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    val scope = rememberCoroutineScope()
+    val control = remember { DeviceDisplayControl(app, scope) }
+    Text("Changes apply on the glasses as you move the slider.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+    SwitchRow("Auto brightness", s.autoBrightness) { v ->
+        app.settingsStore.update { it.copy(autoBrightness = v) }
+        control.send(MemoProtocol.setAutoBrightness(v))
+    }
+    if (!s.autoBrightness) {
+        SliderRow("Brightness", s.deviceBrightness, 1..10) { v ->
+            app.settingsStore.update { it.copy(deviceBrightness = v) }
+            control.send(MemoProtocol.setDeviceBrightness(v))
+        }
+    }
+    SliderRow("Image height", s.screenHeight, 0..8) { v ->
+        app.settingsStore.update { it.copy(screenHeight = v) }
+        control.send(MemoProtocol.setScreenHeight(v))
+    }
+    SliderRow("Image distance (${"%.1f".format(1 + 0.5 * s.screenDistance)} m)", s.screenDistance, 0..8) { v ->
+        app.settingsStore.update { it.copy(screenDistance = v) }
+        control.send(MemoProtocol.setScreenDistance(v))
+    }
+    ChoiceRow("Screen stays on", listOf(5, 10, 15, 20), s.screenOnTimeSec, label = { "$it s" }) { v ->
+        app.settingsStore.update { it.copy(screenOnTimeSec = v) }
+        control.send(MemoProtocol.setScreenOnTime(v))
+    }
+}
+
+@Composable
+private fun AiServiceSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    val link by app.aiClient.status.collectAsState()
+    var url by remember { mutableStateOf(s.aiServiceUrl) }
+    var key by remember { mutableStateOf("") }
+    val hasKey = remember(link) { app.secretStore.aiApiKey.isNotEmpty() }
+
+    GroupCard {
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = url, onValueChange = { url = it.trim() }, singleLine = true,
+            label = { Text("Server address (wss://…/openmemo/v1)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = key, onValueChange = { key = it }, singleLine = true,
+            label = { Text(if (hasKey) "API key (saved, type to replace)" else "API key") },
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        val urlValid = url.isEmpty() || url.startsWith("wss://") || url.startsWith("ws://")
+        if (!urlValid) Text("Address must start with wss://", color = DangerRed, fontSize = 12.sp)
+        Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            AiLinkChip(link.state)
+            Spacer(Modifier.weight(1f))
+            Button(enabled = urlValid, onClick = {
+                app.settingsStore.update { it.copy(aiServiceUrl = url) }
+                if (key.isNotBlank()) app.secretStore.aiApiKey = key
+                key = ""
+                app.aiClient.restart()
+            }) { Text("Save & connect") }
+        }
+        if (link.detail.isNotBlank()) Text(link.detail, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+    }
+
+    SectionLabel("Replies")
+    GroupCard {
+        ChoiceRow("Speech language", listOf("he-IL", "en-US"), s.aiLanguage, label = { if (it == "he-IL") "Hebrew" else "English" }) { v ->
+            app.settingsStore.update { it.copy(aiLanguage = v) }
+        }
+        RowDivider()
+        SwitchRow("Play voice replies in glasses", s.aiPlayVoice) { v -> app.settingsStore.update { it.copy(aiPlayVoice = v) } }
+        RowDivider()
+        SwitchRow("Show text replies on glasses", s.aiShowText) { v -> app.settingsStore.update { it.copy(aiShowText = v) } }
+        RowDivider()
+        SwitchRow("\"Working on it\" chime", s.aiWorkingChime) { v -> app.settingsStore.update { it.copy(aiWorkingChime = v) } }
+        RowDivider()
+        SwitchRow("Allow proactive messages", s.aiAllowProactive) { v -> app.settingsStore.update { it.copy(aiAllowProactive = v) } }
+    }
+    Text(
+        "Speech is transcribed on the phone (free, works offline for Hebrew and English). The key is stored encrypted.",
+        color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)
+    )
+}
+
+@Composable
+private fun RecordingSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    val pending by app.uploads.pending.collectAsState()
+    GroupCard {
+        ChoiceRow("Meeting microphone", listOf(true, false), s.meetingUseGlassesMic, label = { if (it) "Glasses mic" else "Phone mic" }) { v ->
+            app.settingsStore.update { it.copy(meetingUseGlassesMic = v) }
+        }
+        RowDivider()
+        ChoiceRow("All-day microphone", listOf(false, true), s.allDayUseGlassesMic, label = { if (it) "Glasses mic" else "Phone mic" }) { v ->
+            app.settingsStore.update { it.copy(allDayUseGlassesMic = v) }
+        }
+        RowDivider()
+        ChoiceRow("Part length", listOf(5, 10, 15, 30), s.recorderChunkMinutes, label = { "$it min" },
+            subtitle = "Recordings upload part by part") { v ->
+            app.settingsStore.update { it.copy(recorderChunkMinutes = v) }
+        }
+        RowDivider()
+        SwitchRow("Upload on Wi-Fi only", s.uploadWifiOnly) { v ->
+            app.settingsStore.update { it.copy(uploadWifiOnly = v) }
+            app.uploads.kick()
+        }
+        RowDivider()
+        SettingRow("Waiting for upload", "Uploaded through your AI service to your storage") {
+            Text("${pending.size} parts", color = TextMuted)
+        }
+    }
+}
+
+@Composable
+private fun AppLayoutSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    GroupCard {
+        ChoiceRow("Start page", s.tabs, s.startTab, label = { it.label }, subtitle = "Opens when you launch the app") { v ->
+            app.settingsStore.update { it.copy(startTab = v) }
+        }
+    }
+    SectionLabel("Bottom bar (up to 5)")
+    GroupCard {
+        val ordered = s.tabs + AppTab.entries.filter { it !in s.tabs }
+        ordered.forEachIndexed { i, tab ->
+            if (i > 0) RowDivider()
+            TabLayoutRow(app, tab, s.tabs)
+        }
+    }
+}
+
+@Composable
+private fun TabLayoutRow(app: OpenMemoApp, tab: AppTab, tabs: List<AppTab>) {
+    val shown = tab in tabs
+    val index = tabs.indexOf(tab)
+    fun save(newTabs: List<AppTab>) = app.settingsStore.update { cur ->
+        cur.copy(tabs = newTabs, startTab = if (cur.startTab in newTabs) cur.startTab else AppTab.HOME)
+    }
+    SettingRow(tab.label, if (tab == AppTab.HOME) "Always shown" else null) {
+        if (shown && index > 1) IconButton(onClick = { save(tabs.toMutableList().apply { add(index - 1, removeAt(index)) }) }) {
+            Icon(Icons.Default.ArrowUpward, "Move up", tint = TextMuted)
+        }
+        if (shown && index in 1 until tabs.lastIndex) IconButton(onClick = { save(tabs.toMutableList().apply { add(index + 1, removeAt(index)) }) }) {
+            Icon(Icons.Default.ArrowDownward, "Move down", tint = TextMuted)
+        }
+        if (tab != AppTab.HOME) {
+            Switch(
+                checked = shown,
+                enabled = shown || tabs.size < 5,
+                onCheckedChange = { on -> save(if (on) tabs + tab else tabs - tab) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdvancedSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    val logs by app.transport.packetLogs.collectAsState()
+    SectionLabel("Hebrew on glasses")
+    GroupCard {
+        SwitchRow("Upload Hebrew glyphs on connect", s.autoUploadHebrewGlyphs) { v -> app.settingsStore.update { it.copy(autoUploadHebrewGlyphs = v) } }
+        RowDivider()
+        SwitchRow("Visual RTL shaping", s.visualRtlOrder) { v -> app.settingsStore.update { it.copy(visualRtlOrder = v) } }
+    }
+    SectionLabel("Glasses")
+    GroupCard {
+        SettingRow("Native recorder on glasses", "Recordings stay in the official MemoMind app; OpenMemo can't download them") {
+            OutlinedButton(onClick = { app.transport.sendNoWait(MemoProtocol.toggleHardwareLongRecording()) }) { Text("Toggle") }
+        }
+        RowDivider()
+        SettingRow("Restart glasses") {
+            OutlinedButton(onClick = { app.transport.sendNoWait(MemoProtocol.restartDevice()) }) { Text("Restart") }
+        }
+    }
+    SectionLabel("Packet log (last 40)")
+    GroupCard {
+        logs.takeLast(40).forEach { e ->
+            Text("${e.timestamp} ${e.direction} ${e.summary}", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    SectionLabel("Protocol lab")
+    ProtocolLabSubTab(app)
+}

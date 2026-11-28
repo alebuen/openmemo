@@ -1,0 +1,588 @@
+package com.openmemo.glasses.bluetooth
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import com.openmemo.glasses.data.SettingsStore
+import com.openmemo.glasses.protocol.DataPackage
+import com.openmemo.glasses.protocol.HebrewGlyphEngine
+import com.openmemo.glasses.protocol.MemoProtocol
+import com.openmemo.glasses.protocol.PacketStreamAssembler
+import com.openmemo.glasses.protocol.TlvCodec
+import com.openmemo.glasses.protocol.TlvField
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+enum class ConnectionState {
+    DISCONNECTED, CONNECTING, PROBING, CONNECTED, ERROR
+}
+
+data class PacketLogEntry(
+    val timestamp: String,
+    val direction: String, // "TX", "RX", "SYS"
+    val summary: String,
+    val hex: String = ""
+)
+
+data class GlassesStatus(
+    val state: ConnectionState = ConnectionState.DISCONNECTED,
+    val deviceName: String = "",
+    val deviceAddress: String = "",
+    val activeUuid: String = "",
+    val batteryPercent: Int? = null,
+    val isWearing: Boolean? = null,
+    val firmwareVersion: String = "",
+    val hebrewUploadStatus: String = "Not uploaded yet",
+    val lastError: String = ""
+)
+
+sealed class GlassesEvent {
+    data class KwsTriggered(val rawPackage: DataPackage) : GlassesEvent()
+    data class ShortcutPressed(val shortcutId: Int) : GlassesEvent()
+    data class TeleprompterPageTurn(val delta: Int) : GlassesEvent()
+    data class IncomingPackage(val pkg: DataPackage) : GlassesEvent()
+}
+
+/**
+ * Direct Classic Bluetooth SPP transport for MemoMind One glasses.
+ * Connects over standard SPP (00001101) with automatic fallback to vendor UUIDs,
+ * runs the 0x01/0x01 main-channel probe, handles ACK-tracked TLV frames,
+ * automatic Hebrew glyph upload (0x01/0x11), and heartbeat keepalive.
+ */
+class GlassesTransport(
+    private val context: Context,
+    private val settingsStore: SettingsStore
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeMutex = Mutex()
+    private val eventIdGen = AtomicInteger(0)
+    private val assembler = PacketStreamAssembler()
+    private val pendingAcks = ConcurrentHashMap<String, CompletableDeferred<DataPackage?>>()
+    private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    private var socket: BluetoothSocket? = null
+    private var output: OutputStream? = null
+    private var input: InputStream? = null
+    private var readerJob: Job? = null
+    private var heartbeatJob: Job? = null
+
+    private val _status = MutableStateFlow(GlassesStatus())
+    val status: StateFlow<GlassesStatus> = _status.asStateFlow()
+
+    private val _packetLogs = MutableStateFlow<List<PacketLogEntry>>(emptyList())
+    val packetLogs: StateFlow<List<PacketLogEntry>> = _packetLogs.asStateFlow()
+
+    private val _events = MutableSharedFlow<GlassesEvent>(extraBufferCapacity = 32)
+    val events: SharedFlow<GlassesEvent> = _events.asSharedFlow()
+
+    companion object {
+        // Primary & fallback SPP UUIDs observed in MemoMind One SDP + the official MemoMind app
+        val CANDIDATE_UUIDS: List<UUID> = listOf(
+            UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"), // Standard Classic SPP
+            UUID.fromString("00002020-0000-1000-8000-00805F9B34FB"), // Vendor main channel
+            UUID.fromString("00002025-0000-1000-8000-00805F9B34FB"),
+            UUID.fromString("00002026-0000-1000-8000-00805F9B34FB"),
+            UUID.fromString("00007033-0000-1000-8000-00805F9B34FB")
+        )
+    }
+
+    private fun adapter(): BluetoothAdapter? {
+        val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return mgr?.adapter
+    }
+
+    @SuppressLint("MissingPermission")
+    fun listBondedDevices(): List<BluetoothDevice> {
+        return runCatching {
+            // Only MemoMind glasses (and the last connected device), never phones' cars/speakers/watches
+            val lastAddress = settingsStore.settings.value.lastDeviceAddress
+            adapter()?.bondedDevices?.filter { dev ->
+                val name = dev.name.orEmpty()
+                dev.address == lastAddress ||
+                    name.contains("Memo", ignoreCase = true) ||
+                    name.contains("XGIMI", ignoreCase = true)
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    // Set when the user taps Disconnect, so auto-reconnect stays out of the way until they connect again.
+    private var userDisconnected = false
+    private var reconnectJob: Job? = null
+
+    fun connect(address: String) {
+        userDisconnected = false
+        reconnectJob?.cancel()
+        scope.launch { connectInternal(address) }
+    }
+
+    /**
+     * Reconnects to the last glasses (app start, app update, dropped link) and keeps retrying
+     * every 15 s while the glasses are off or out of range.
+     */
+    fun autoReconnect() {
+        val s = settingsStore.settings.value
+        if (!s.autoReconnect || s.lastDeviceAddress.isEmpty() || userDisconnected) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch {
+            while (isActive && !userDisconnected) {
+                val state = _status.value.state
+                if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) {
+                    log("SYS", "Auto-reconnecting to ${s.lastDeviceAddress}")
+                    connectInternal(s.lastDeviceAddress)
+                }
+                if (_status.value.state == ConnectionState.CONNECTED) break
+                delay(15_000L)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun connectInternal(address: String) {
+        run {
+            disconnectInternal("reconnecting")
+            val bt = adapter()
+            if (bt == null || !bt.isEnabled) {
+                updateError("Bluetooth is off or unavailable")
+                return
+            }
+            val device = runCatching { bt.getRemoteDevice(address) }.getOrNull()
+            if (device == null) {
+                updateError("Invalid Bluetooth address: $address")
+                return
+            }
+            val devName = runCatching { device.name }.getOrNull() ?: "MemoMind Glasses"
+            _status.value = GlassesStatus(
+                state = ConnectionState.CONNECTING,
+                deviceName = devName,
+                deviceAddress = address
+            )
+            log("SYS", "Connecting to $devName ($address)...")
+            runCatching { bt.cancelDiscovery() }
+
+            var connectedSocket: BluetoothSocket? = null
+            var connectedUuid = ""
+
+            for (uuid in CANDIDATE_UUIDS) {
+                if (connectedSocket != null) break
+                for (secure in listOf(true, false)) {
+                    try {
+                        val s = if (secure) {
+                            device.createRfcommSocketToServiceRecord(uuid)
+                        } else {
+                            device.createInsecureRfcommSocketToServiceRecord(uuid)
+                        }
+                        log("SYS", "Trying RFCOMM ${uuid.toString().take(8)} (${if (secure) "secure" else "insecure"})")
+                        s.connect()
+                        connectedSocket = s
+                        connectedUuid = uuid.toString()
+                        break
+                    } catch (e: Exception) {
+                        log("SYS", "Candidate ${uuid.toString().take(8)} failed: ${e.message}")
+                    }
+                }
+            }
+
+            if (connectedSocket == null) {
+                updateError("Could not open SPP socket. Ensure glasses are powered on and official MemoMind app is closed.")
+                return
+            }
+
+            socket = connectedSocket
+            output = connectedSocket.outputStream
+            input = connectedSocket.inputStream
+            assembler.reset()
+            HebrewGlyphEngine.clearUploadedCache()
+
+            _status.value = _status.value.copy(
+                state = ConnectionState.PROBING,
+                activeUuid = connectedUuid
+            )
+            startReaderLoop()
+
+            // Send official main-channel probe: 0x01/0x01
+            log("SYS", "Socket open ($connectedUuid). Sending main-channel probe 0x01/0x01...")
+            val probeResp = sendAckTracked(MemoProtocol.mainChannelProbe(), timeoutMs = 2500L)
+            if (probeResp != null) {
+                log("SYS", "Main-channel probe ACK received!")
+            } else {
+                log("SYS", "Probe timed out (continuing with open SPP channel)")
+            }
+
+            settingsStore.update {
+                it.copy(lastDeviceAddress = address, lastDeviceName = devName)
+            }
+            _status.value = _status.value.copy(
+                state = ConnectionState.CONNECTED,
+                lastError = ""
+            )
+
+            // Query device status and preload Hebrew glyphs if enabled
+            sendNoWait(MemoProtocol.queryDeviceStatus())
+            if (settingsStore.settings.value.autoUploadHebrewGlyphs) {
+                uploadHebrewCorePack()
+            }
+        }
+    }
+
+    fun disconnect() {
+        userDisconnected = true
+        reconnectJob?.cancel()
+        scope.launch { disconnectInternal("user requested") }
+    }
+
+    private fun disconnectInternal(reason: String) {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        readerJob?.cancel()
+        readerJob = null
+        runCatching { input?.close() }
+        runCatching { output?.close() }
+        runCatching { socket?.close() }
+        input = null
+        output = null
+        socket = null
+        pendingAcks.values.forEach { it.complete(null) }
+        pendingAcks.clear()
+        if (_status.value.state != ConnectionState.DISCONNECTED) {
+            log("SYS", "Disconnected ($reason)")
+        }
+        _status.value = _status.value.copy(state = ConnectionState.DISCONNECTED)
+    }
+
+    private fun startReaderLoop() {
+        readerJob?.cancel()
+        readerJob = scope.launch {
+            val buf = ByteArray(4096)
+            val stream = input ?: return@launch
+            try {
+                while (isActive) {
+                    val read = stream.read(buf)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    val slice = buf.copyOf(read)
+                    val events = assembler.feed(slice)
+                    for (ev in events) {
+                        val f = ev.frame
+                        val key = "${f.serviceId}:${f.commandId}:${f.eventId}"
+                        if (ev.fullPackage != null) {
+                            log(
+                                "RX",
+                                "svc=0x%02X cmd=0x%02X ev=%d %s".format(
+                                    f.serviceId, f.commandId, f.eventId, ev.fullPackage.bodyFields
+                                ),
+                                TlvCodec.toHex(slice)
+                            )
+                            pendingAcks.remove(key)?.complete(ev.fullPackage)
+                            handleIncomingPackage(ev.fullPackage)
+                        } else if (f.isAckOnly) {
+                            log("RX", "ACK svc=0x%02X cmd=0x%02X ev=%d".format(f.serviceId, f.commandId, f.eventId), TlvCodec.toHex(slice))
+                            pendingAcks.remove(key)?.complete(DataPackage(f.serviceId, f.commandId, emptyList()))
+                        }
+                    }
+                }
+                // read() returned -1: glasses closed the link (powered off / out of range)
+                disconnectInternal("stream closed")
+                autoReconnect()
+            } catch (e: IOException) {
+                if (isActive) {
+                    log("SYS", "RX stream ended: ${e.message}")
+                    disconnectInternal("stream closed")
+                    autoReconnect()
+                }
+            }
+        }
+    }
+
+    private fun startHeartbeatLoop() {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            while (isActive && _status.value.state == ConnectionState.CONNECTED) {
+                delay(20_000L)
+                if (_status.value.state == ConnectionState.CONNECTED) {
+                    sendNoWait(MemoProtocol.heartbeat())
+                }
+            }
+        }
+    }
+
+    private fun nextEventId(): Int = (eventIdGen.incrementAndGet() and 0xFF).let { if (it == 0) 1 else it }
+
+    fun sendNoWait(pkg: DataPackage) {
+        scope.launch { sendAckTracked(pkg, waitAck = false) }
+    }
+
+    suspend fun sendAckTracked(
+        pkg: DataPackage,
+        waitAck: Boolean = true,
+        timeoutMs: Long = 3000L
+    ): DataPackage? {
+        val out = output ?: run {
+            log("SYS", "TX skipped (not connected): svc=0x%02X cmd=0x%02X".format(pkg.serviceId, pkg.commandId))
+            return null
+        }
+        val eventId = nextEventId()
+        val frames = TlvCodec.encodePackage(pkg, eventId)
+        val key = "${pkg.serviceId}:${pkg.commandId}:$eventId"
+        val deferred = if (waitAck) CompletableDeferred<DataPackage?>().also { pendingAcks[key] = it } else null
+
+        val writeOk = writeMutex.withLock {
+            try {
+                for ((idx, frame) in frames.withIndex()) {
+                    out.write(frame)
+                    out.flush()
+                    log(
+                        "TX",
+                        "svc=0x%02X cmd=0x%02X ev=%d [%d/%d] %dB".format(
+                            pkg.serviceId, pkg.commandId, eventId, idx + 1, frames.size, frame.size
+                        ),
+                        TlvCodec.toHex(frame)
+                    )
+                    if (frames.size > 1) delay(15L)
+                }
+                true
+            } catch (e: IOException) {
+                log("SYS", "TX failed: ${e.message}")
+                pendingAcks.remove(key)
+                disconnectInternal("write error")
+                false
+            }
+        }
+        if (!writeOk || deferred == null) return null
+        return withTimeoutOrNull(timeoutMs) { deferred.await() }.also {
+            pendingAcks.remove(key)
+        }
+    }
+
+    /**
+     * Proactively uploads missing Hebrew / non-ASCII glyphs via 0x01/0x11 before displaying text.
+     */
+    suspend fun ensureGlyphsForText(text: String) {
+        val cfg = settingsStore.settings.value
+        if (!cfg.autoUploadHebrewGlyphs || _status.value.state != ConnectionState.CONNECTED) return
+        val missing = HebrewGlyphEngine.missingGlyphCodepoints(text)
+        if (missing.isEmpty()) return
+        uploadCodepoints(missing, cfg.glyphFontSizePx)
+    }
+
+    suspend fun uploadHebrewCorePack() {
+        val cfg = settingsStore.settings.value
+        if (_status.value.state != ConnectionState.CONNECTED) {
+            _status.value = _status.value.copy(hebrewUploadStatus = "Not connected — connect to MemoMind One first")
+            return
+        }
+        HebrewGlyphEngine.clearUploadedCache()
+        _status.value = _status.value.copy(hebrewUploadStatus = "Uploading ${HebrewGlyphEngine.HEBREW_CORE_CODEPOINTS.size} Hebrew 1bpp glyphs...")
+        log("SYS", "Uploading native Hebrew 1bpp glyph pack (${HebrewGlyphEngine.HEBREW_CORE_CODEPOINTS.size} glyphs)...")
+        val (acked, total) = uploadCodepoints(HebrewGlyphEngine.HEBREW_CORE_CODEPOINTS, cfg.glyphFontSizePx)
+        val summary = if (acked > 0) {
+            "Uploaded ${HebrewGlyphEngine.HEBREW_CORE_CODEPOINTS.size} Hebrew glyphs ($acked/$total batches ACKed)"
+        } else {
+            "Sent ${HebrewGlyphEngine.HEBREW_CORE_CODEPOINTS.size} glyphs (0/$total ACKed — check Protocol Lab)"
+        }
+        _status.value = _status.value.copy(hebrewUploadStatus = summary)
+        log("SYS", summary)
+    }
+
+    private suspend fun uploadCodepoints(codepoints: List<Int>, fontSizePx: Int): Pair<Int, Int> {
+        val glyphs = HebrewGlyphEngine.rasterizeGlyphs(codepoints, fontSizePx)
+        // Batch 3 glyphs per 0x01/0x11 packet (~350B) so every frame stays single-chunk under 512B Cosonic cap
+        val batches = glyphs.chunked(3)
+        var acked = 0
+        for ((idx, batch) in batches.withIndex()) {
+            val pkg = MemoProtocol.uploadGlyphBitmaps(batch)
+            log("SYS", "Glyph batch $idx: ${pkg.bodyFields.firstOrNull()?.asUtf8().orEmpty()}")
+            val resp = sendAckTracked(pkg, waitAck = true, timeoutMs = 1500L)
+            if (resp != null) acked++
+        }
+        HebrewGlyphEngine.markUploaded(codepoints)
+        return acked to batches.size
+    }
+
+    /** Convenience helper: uploads Hebrew glyphs, applies RTL shaping, and shows text on glasses. */
+    suspend fun showTextOnGlasses(
+        text: String,
+        title: String = "OpenMemo",
+        useNotificationChannel: Boolean = false
+    ) {
+        val cfg = settingsStore.settings.value
+        ensureGlyphsForText(text)
+        ensureGlyphsForText(title)
+        val shapedText = HebrewGlyphEngine.shapeForGlasses(text, cfg.visualRtlOrder)
+        val shapedTitle = HebrewGlyphEngine.shapeForGlasses(title, cfg.visualRtlOrder)
+        if (useNotificationChannel) {
+            sendAckTracked(
+                MemoProtocol.sendNotification(
+                    id = (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
+                    appName = shapedTitle,
+                    title = shapedTitle,
+                    content = shapedText,
+                    packageName = "com.openmemo.glasses"
+                ),
+                waitAck = false
+            )
+        } else {
+            val lines = HebrewGlyphEngine.wrapAndShapeLines(text, cfg.teleCharsPerLine, cfg.visualRtlOrder)
+            val top = lines.getOrElse(0) { shapedText }
+            val bottom = lines.drop(1).joinToString(" ")
+            sendAckTracked(MemoProtocol.openLiveTextDisplay(shapedTitle), waitAck = true, timeoutMs = 1500L)
+            delay(60L)
+            sendAckTracked(MemoProtocol.sendLiveTextLines(listOf(top, bottom)), waitAck = true, timeoutMs = 1500L)
+        }
+    }
+
+    /** Set when the user changes a display setting, so the glasses' echo doesn't fight the slider. */
+    @Volatile
+    var lastDisplayEditMs = 0L
+
+    /** Adopts the display settings the glasses report (status JSON), unless the user is adjusting them now. */
+    private fun syncDisplaySettings(obj: JSONObject) {
+        if (System.currentTimeMillis() - lastDisplayEditMs < 3_000L) return
+        if (listOf("brightness", "screenHeight", "screenDistance", "screenOnTime", "autoBrightness").none { obj.has(it) }) return
+        settingsStore.update { s ->
+            s.copy(
+                deviceBrightness = obj.optInt("brightness", s.deviceBrightness).coerceIn(1, 10),
+                screenHeight = obj.optInt("screenHeight", s.screenHeight).coerceIn(0, 8),
+                screenDistance = obj.optInt("screenDistance", s.screenDistance).coerceIn(0, 8),
+                screenOnTimeSec = obj.optInt("screenOnTime", s.screenOnTimeSec).coerceIn(5, 20),
+                autoBrightness = if (obj.has("autoBrightness")) obj.optInt("autoBrightness") == 1 else s.autoBrightness
+            )
+        }
+    }
+
+    private fun handleIncomingPackage(pkg: DataPackage) {
+        _events.tryEmit(GlassesEvent.IncomingPackage(pkg))
+
+        // Parse JSON / status metadata when available
+        for (f in pkg.bodyFields) {
+            if (f.type == 0x05) { // JSON
+                runCatching {
+                    val obj = JSONObject(f.asUtf8())
+                    if (obj.has("bat") || obj.has("battery") || obj.has("glass_battery")) {
+                        val b = obj.optInt("bat", obj.optInt("battery", obj.optInt("glass_battery", -1)))
+                        if (b in 0..100) _status.value = _status.value.copy(batteryPercent = b)
+                    }
+                    if (obj.has("device_fw_version")) {
+                        _status.value = _status.value.copy(firmwareVersion = obj.optString("device_fw_version"))
+                    }
+                    syncDisplaySettings(obj)
+                    if (obj.has("wear_state")) {
+                        _status.value = _status.value.copy(isWearing = obj.optInt("wear_state", 0) == 1)
+                    }
+                }
+            }
+        }
+
+        // Route key glasses-originated events:
+        when (pkg.serviceId) {
+            MemoProtocol.SVC_SYSTEM -> {
+                when (pkg.commandId) {
+                    // On-demand font bitmap request from glasses firmware -> render & reply!
+                    0x11 -> {
+                        val requestedCodepoints = extractRequestedCodepoints(pkg)
+                        if (requestedCodepoints.isNotEmpty()) {
+                            log("SYS", "Glasses requested ${requestedCodepoints.size} missing glyphs; rendering & replying")
+                            scope.launch {
+                                uploadCodepoints(requestedCodepoints, settingsStore.settings.value.glyphFontSizePx)
+                            }
+                        }
+                    }
+                    // Shortcut picked on the glasses shortcuts panel (0x01 / 0x34, id = GlassesShortcut)
+                    0x34 -> {
+                        val id = pkg.bodyFields.firstOrNull()?.asUint8() ?: 0
+                        _events.tryEmit(GlassesEvent.ShortcutPressed(id))
+                    }
+                }
+            }
+            MemoProtocol.SVC_TELEPROMPTER -> {
+                if (pkg.commandId == 0x08 || pkg.commandId == 0x07) {
+                    val dir = pkg.bodyFields.firstOrNull()?.asUint8() ?: 1
+                    _events.tryEmit(GlassesEvent.TeleprompterPageTurn(if (dir == 0) -1 else 1))
+                }
+            }
+            MemoProtocol.SVC_VOICE_AI -> {
+                // 0x0C/0x20 = unsolicited glasses temple long-press / KWS wake start (never treat 0x21/0x26 STATUS ACKs as KWS!)
+                val isAckOnly = pkg.bodyFields.size == 1 && pkg.bodyFields[0].type == 0x06
+                if (pkg.commandId == 0x20 && !isAckOnly) {
+                    _events.tryEmit(GlassesEvent.KwsTriggered(pkg))
+                }
+            }
+        }
+    }
+
+    private fun extractRequestedCodepoints(pkg: DataPackage): List<Int> {
+        val cps = mutableListOf<Int>()
+        for (f in pkg.bodyFields) {
+            when (f.type) {
+                0x02, 0x05 -> { // UTF-8 string or JSON array of unicodes
+                    val s = f.asUtf8()
+                    var i = 0
+                    while (i < s.length) {
+                        val cp = s.codePointAt(i)
+                        i += Character.charCount(cp)
+                        if (cp > 0x7F) cps.add(cp)
+                    }
+                }
+                0x01 -> { // Raw uint32/UTF-8 bytes
+                    val s = f.asUtf8()
+                    var i = 0
+                    while (i < s.length) {
+                        val cp = s.codePointAt(i)
+                        i += Character.charCount(cp)
+                        if (cp > 0x7F) cps.add(cp)
+                    }
+                }
+            }
+        }
+        return cps.distinct()
+    }
+
+    fun clearLogs() {
+        _packetLogs.value = emptyList()
+    }
+
+    private fun updateError(msg: String) {
+        log("SYS", "ERROR: $msg")
+        _status.value = _status.value.copy(state = ConnectionState.ERROR, lastError = msg)
+    }
+
+    private fun log(dir: String, summary: String, hex: String = "") {
+        Log.i("OpenMemoProto", "[$dir] $summary ${if (hex.isNotEmpty()) "| $hex" else ""}")
+        val entry = PacketLogEntry(timeFmt.format(Date()), dir, summary, hex)
+        _packetLogs.value = (_packetLogs.value + entry).takeLast(150)
+    }
+}

@@ -1,0 +1,125 @@
+# MemoMind One Bluetooth protocol (as used by OpenMemo)
+
+A reference for developers who want to talk to the glasses. These are the commands OpenMemo
+implements in [`MemoProtocol.kt`](../app/src/main/java/com/openmemo/glasses/protocol/MemoProtocol.kt)
+and [`TlvCodec.kt`](../app/src/main/java/com/openmemo/glasses/protocol/TlvCodec.kt). Everything marked
+**verified** was tested on real glasses. The rest matches the official app's behaviour but has not
+been exercised end to end.
+
+## Transport
+
+- Bluetooth Classic **SPP (RFCOMM)**, UUID `00001101-0000-1000-8000-00805F9B34FB`.
+- The glasses accept one SPP client at a time. **Close the official MemoMind app** or it keeps the channel.
+- The glasses are also a normal Bluetooth headset (A2DP + HFP): phone audio plays in the glasses, and the
+  glasses mic is available as a Bluetooth (SCO) mic.
+
+### Frame
+
+```
+[0]        header     0xFA for the first/only chunk, then 0x01..0xEF cycling
+[1..3]     length     uint24 big-endian = body bytes + 9
+[4]        eventId    sequence number; the reply carries the same eventId
+[5]        serviceId
+[6]        commandId
+[7..N-3]   body       TLV fields (max 642 bytes per chunk; larger packages are split)
+[N-2..N-1] checksum   uint16 big-endian = sum of bytes [0..N-3] & 0xFFFF
+```
+
+### TLV field
+
+```
+[0]     type    1 Bytes, 2 String (UTF-8), 3 Int32, 4 Timestamp, 5 JSON, 6 Status, 7 Int16, 8 Int8
+[1..3]  length  uint24 big-endian
+[4..]   value
+```
+
+Most commands are acknowledged with a reply on the same service/command/eventId carrying one
+`Status` TLV (`0` = OK).
+
+## Services
+
+| Id | Service |
+|---|---|
+| `0x01` | System / device settings |
+| `0x02` | Dashboard (clock, calendar, to-do) |
+| `0x03` | Live text (subtitle-style view, adds lines) |
+| `0x04` | Teleprompter (8 rows x 36 chars, redrawn in place, fixed focus box on rows 3–5) |
+| `0x05` | Notifications |
+| `0x06` | Navigation |
+| `0x0C` | Voice AI (native assistant UI) |
+
+## Commands
+
+### System (`0x01`)
+
+| Cmd | Payload | Meaning |
+|---|---|---|
+| `0x01` | – | Main-channel probe (send first after connecting) **verified** |
+| `0x0A` | Int8 0..8 | Image height |
+| `0x0B` | Int8 0..8 | Image distance, 1.0 m + 0.5 m per step |
+| `0x0E` | Int8 1..10 | Screen brightness |
+| `0x0F` | Int8 0/1 | Auto brightness |
+| `0x10` | Int8 0/1 | Wear detection |
+| `0x11` | JSON meta + Bytes per glyph | Upload 1-bpp font glyphs (how OpenMemo adds Hebrew) **verified** |
+| `0x16` | Int8 5..20 | Seconds the screen stays on |
+| `0x28` | – | Query device status (reply JSON: battery, brightness, screenHeight, ...) |
+| `0x33` | Int8 0/1 | Wake on head-up |
+| `0x34` | Int (glasses → phone) | A shortcuts-panel slot was picked; value = shortcut id |
+| `0x37` | JSON `[left,middle,right]` | Shortcuts panel slots (shortcut ids) **verified (ACK)** |
+| `0x65` / `0x66` | – / chunks | Request a screenshot of the lens framebuffer / LZ4 banded reply **verified** |
+| `0x7B` | – | Heartbeat |
+
+Shortcut ids: 0 Ask AI, 1 Recorder, 2 Teleprompter, 3 Translate, 4 Play/pause, 5 Previous, 6 Next,
+7 Volume up, 8 Volume down, 9 Mute, 12 Brightness up, 13 Brightness down, 20 Pomodoro.
+
+### Dashboard (`0x02`)
+
+| Cmd | Payload | Meaning |
+|---|---|---|
+| `0x01` | Int8 | Clock style |
+| `0x08` | Int8 slot + JSON `[{"id","ti","ts","c"}]` | Calendar events (≤ 15); slot 2 + `[]` clears notifications **verified** |
+
+### Live text (`0x03`)
+
+`0x01` open (header string) · `0x04` add lines · `0x02` close · `0x13` JSON `{brt,pos,dist}` display settings.
+Every `0x04` adds lines under the previous ones, so it suits subtitles, not pages.
+
+### Teleprompter (`0x04`)
+
+| Cmd | Payload | Meaning |
+|---|---|---|
+| `0x01` | JSON `[font, spacing, mode, speed, brightness, position, timer, 2]` | Open **verified** |
+| `0x05` | Int8 page + JSON `["row1\nrow2\n..."]` | Show a page (replaces the screen) **verified** |
+| `0x0B` / `0x0A` | – | Resume (hides "Tap to start") / pause **verified** |
+| `0x02` | – | Close **verified** |
+
+### Notifications (`0x05`)
+
+`0x01`: Int8 action + JSON `{"id","a","type","ts","c","ti","pkg_name","nd"}`, which adds a notification **verified**.
+There is **no per-notification delete**. Sending this command with only an `id` creates an empty
+entry dated 1970. Clear everything with `0x02 / 0x08` (slot 2, `[]`).
+
+### Navigation (`0x06`)
+
+| Cmd | Payload | Meaning |
+|---|---|---|
+| `0x01` | JSON `[0,1,216,0,168,102,0,176,600,160,1]` (constant) | Open the navigation screen **verified** |
+| `0x03` | Bytes | Overview image 600x160 |
+| `0x04` | Bytes | Small image 168x102 |
+| `0x06` | JSON `{"id","dtn","sch","rd","et","rc","ik","type"}` | Turn-by-turn state **verified** |
+| `0x02` | – | Close |
+
+- **Images:** 4-bit grey from the green channel, 2 pixels per byte with the first pixel in the high nibble, then a raw LZ4 block. The screen shows "Map is loading…" until both images arrive.
+- **`id` (maneuver icon):** 1 straight, 2 left, 6 slight left, 15 right, 19 slight right, 28 keep left, 30 keep right, 32 U-turn, 46 arrive, 55 ferry.
+- **`rc`:** the screen prints it as "Enter `rc`", so send a road name.
+
+### Voice AI (`0x0C`)
+
+`0x20` (glasses → phone): temple long-press. `0x21` open, `0x26` show prompt, `0x27` show answer, `0x28` close.
+
+## Tools
+
+- `GlassesScreenshotManager` grabs exactly what the lens shows. In debug builds:
+  `adb shell am broadcast -a com.openmemo.glasses.ACTION_SNAP_GLASSES` saves it to
+  `/sdcard/Android/data/com.openmemo.glasses/files/screenshots/glasses_latest.png`.
+- Logcat tag `OpenMemoProto` prints every TX/RX frame in hex.
