@@ -50,11 +50,18 @@ class GlassesForegroundService : Service() {
         const val ACTION_SNAP_GLASSES = "com.openmemo.glasses.ACTION_SNAP_GLASSES"
         const val ACTION_DEBUG_UTTERANCE = "com.openmemo.glasses.DEBUG_UTTERANCE"
         const val ACTION_DEBUG_SHORTCUT = "com.openmemo.glasses.DEBUG_SHORTCUT"
+        const val ACTION_DEBUG_LONG_PRESS = "com.openmemo.glasses.DEBUG_LONG_PRESS"
         const val ACTION_DEBUG_AI_CONFIG = "com.openmemo.glasses.DEBUG_AI_CONFIG"
 
+        /** Starts the service. From the background Android may refuse; then the next app open starts it. */
         fun start(context: Context) {
             val intent = Intent(context, GlassesForegroundService::class.java)
-            context.startForegroundService(intent)
+            try {
+                context.startForegroundService(intent)
+            } catch (e: IllegalStateException) {
+                // ForegroundServiceStartNotAllowedException (Android 12+) is an IllegalStateException.
+                Log.w("OpenMemoService", "foreground service start not allowed now: ${e.message}")
+            }
         }
     }
 
@@ -66,6 +73,7 @@ class GlassesForegroundService : Service() {
                 // Debug builds only: simulate glasses input from adb for end-to-end tests.
                 ACTION_DEBUG_UTTERANCE -> if (isDebuggable()) app.assistant.onUtterance(intent.getStringExtra("text").orEmpty())
                 ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
+                ACTION_DEBUG_LONG_PRESS -> if (isDebuggable()) handleGlassesLongPress(app)
                 ACTION_DEBUG_AI_CONFIG -> if (isDebuggable()) {
                     app.settingsStore.update { it.copy(aiServiceUrl = intent.getStringExtra("url").orEmpty()) }
                     app.secretStore.aiApiKey = intent.getStringExtra("key").orEmpty()
@@ -88,6 +96,7 @@ class GlassesForegroundService : Service() {
                 addAction(ACTION_SNAP_GLASSES)
                 addAction(ACTION_DEBUG_UTTERANCE)
                 addAction(ACTION_DEBUG_SHORTCUT)
+                addAction(ACTION_DEBUG_LONG_PRESS)
                 addAction(ACTION_DEBUG_AI_CONFIG)
             },
             ContextCompat.RECEIVER_EXPORTED
@@ -248,7 +257,14 @@ class GlassesForegroundService : Service() {
             if (hasBt) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             if (hasMic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             if (types == 0) types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            ServiceCompat.startForeground(this, NOTIF_ID, notif, types)
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, notif, types)
+            } catch (e: SecurityException) {
+                // Started from the background (boot/update): Android refuses the microphone type until the
+                // app is opened once. Keep the glasses link and buttons working without it.
+                Log.w("OpenMemoService", "microphone type refused in background: ${e.message}")
+                ServiceCompat.startForeground(this, NOTIF_ID, notif, types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE.inv())
+            }
         } else {
             startForeground(NOTIF_ID, notif)
         }

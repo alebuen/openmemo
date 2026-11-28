@@ -14,6 +14,7 @@ import com.openmemo.glasses.ai.AiServiceClient
 import com.openmemo.glasses.ai.AssistantController
 import com.openmemo.glasses.ai.ReplyPlayer
 import com.openmemo.glasses.data.SecretStore
+import com.openmemo.glasses.service.GlassesForegroundService
 import com.openmemo.glasses.service.RecordingManager
 import com.openmemo.glasses.service.UploadQueue
 
@@ -65,6 +66,9 @@ class OpenMemoApp : Application() {
         )
         aiClient.restart()
         Plugins.all.forEach { it.start(this) }
+        // The glasses buttons are handled by this service; start it whenever the process starts
+        // (e.g. Android re-binding the notification listener after an update), not only from the UI.
+        GlassesForegroundService.start(this)
         // Reconnect to the last glasses on every process start (incl. right after an app update)
         transport.autoReconnect()
     }

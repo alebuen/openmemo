@@ -2,6 +2,7 @@ package com.openmemo.glasses.ai
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -88,7 +89,7 @@ class VoiceAiEngine(
         transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
     }
 
-    private fun listen(fromGlassesButton: Boolean, onTranscript: (String) -> Unit) {
+    private fun listen(fromGlassesButton: Boolean, onTranscript: (String) -> Unit, attempt: Int = 0) {
         if (_state.value.phase != VoiceAiPhase.LISTENING) return
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = sr
@@ -106,9 +107,18 @@ class VoiceAiEngine(
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out"
                     SpeechRecognizer.ERROR_AUDIO -> "Microphone error"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed"
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                    SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "No connection to speech service"
                     else -> "Speech error ($error)"
                 }
-                Log.w(TAG, "recognizer error $error")
+                Log.w(TAG, "recognizer error $error (attempt ${attempt + 1})")
+                // Google's online recognizer drops connections now and then (marked retryable): try once more.
+                if (error in RETRYABLE_ERRORS && attempt == 0) {
+                    sr.destroy()
+                    recognizer = null
+                    mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript, attempt = 1) }, 300L)
+                    return
+                }
                 fail(msg, fromGlassesButton)
             }
 
@@ -128,16 +138,36 @@ class VoiceAiEngine(
                 else if (fromGlassesButton) scope.launch { transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false) }
             }
         })
+        val intent = recognizerIntent()
+        requestOfflinePackOnce(sr, intent)
+        sr.startListening(intent)
+    }
+
+    private fun recognizerIntent(): Intent {
         val lang = settingsStore.settings.value.aiLanguage
-        sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // No EXTRA_PREFER_OFFLINE: without an offline language pack (common for Hebrew) it fails with error 12.
             if (lang != "auto") {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
             }
-        })
+        }
+    }
+
+    /**
+     * Asks Android (13+) once per language to download the offline speech pack, so recognition stops
+     * depending on Google's servers. Android downloads it in the background when the recognizer supports it.
+     */
+    private fun requestOfflinePackOnce(sr: SpeechRecognizer, intent: Intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val lang = settingsStore.settings.value.aiLanguage
+        val prefs = context.getSharedPreferences("openmemo_speech", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("offline_pack_requested_$lang", false)) return
+        prefs.edit().putBoolean("offline_pack_requested_$lang", true).apply()
+        Log.i(TAG, "requesting offline speech pack for $lang")
+        sr.triggerModelDownload(intent)
     }
 
     private suspend fun showPartial(partial: String) {
@@ -168,5 +198,9 @@ class VoiceAiEngine(
 
     private companion object {
         const val TAG = "OpenMemoVoice"
+        val RETRYABLE_ERRORS = setOf(
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+        )
     }
 }
