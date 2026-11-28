@@ -103,7 +103,8 @@ class AssistantController(
                 Log.w(TAG, "message.send failed: ${e.message}")
                 inbox.update(clientId) { it.copy(pending = false, progress = e.message) }
                 player.errorTone()
-                player.showStatus("AI", e.message ?: "AI service unavailable")
+                val offline = (e as? AiServiceException)?.code == "offline"
+                player.showStatus("AI", if (offline) "AI service not connected. Check Settings → AI service." else e.message ?: "AI request failed")
             }
     }
 

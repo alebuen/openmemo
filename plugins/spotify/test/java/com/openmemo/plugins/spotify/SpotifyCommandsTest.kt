@@ -15,6 +15,9 @@ class SpotifyCommandsTest {
         assertEquals(SpotifyCommand.PAUSE, SpotifyCommands.match("עצור מוזיקה"))
         assertEquals(SpotifyCommand.PLAY, SpotifyCommands.match("Play music"))
         assertEquals(SpotifyCommand.PLAY, SpotifyCommands.match("נגן"))
+        // Heard on the device: English said in Hebrew letters, repeated
+        assertEquals(SpotifyCommand.NEXT, SpotifyCommands.match("נקסט נקסט נקסט"))
+        assertEquals(SpotifyCommand.PLAY, SpotifyCommands.match("פליי"))
     }
 
     @Test
