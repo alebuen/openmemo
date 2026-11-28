@@ -3,6 +3,7 @@ package com.openmemo.glasses.ai
 import android.util.Log
 import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.data.SettingsStore
+import com.openmemo.glasses.plugins.Plugins
 import com.openmemo.glasses.service.RecordingKind
 import com.openmemo.glasses.service.RecordingManager
 import com.openmemo.glasses.service.UploadQueue
@@ -66,7 +67,7 @@ class AssistantController(
                 recordings.stopMeeting()
                 announceMeeting(started = false)
             }
-            null -> scope.launch { ask(text, source = "glasses_voice") }
+            null -> if (Plugins.all.none { it.onVoiceCommand(text) }) scope.launch { ask(text, source = "glasses_voice") }
         }
     }
 

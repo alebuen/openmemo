@@ -63,6 +63,26 @@ class SpotifyWatcher(private val context: Context, private val transport: Glasse
     }
 
     fun playPause() = controller?.transportControls?.let { if (_nowPlaying.value?.playing == true) it.pause() else it.play() }
+
+    /** Runs a voice command and confirms it on the glasses (a new song also pops up by itself). */
+    fun run(command: SpotifyCommand) {
+        val controls = controller?.transportControls
+        if (controls == null) {
+            showOnGlasses("Spotify isn't playing")
+            return
+        }
+        when (command) {
+            SpotifyCommand.NEXT -> controls.skipToNext()
+            SpotifyCommand.PREVIOUS -> controls.skipToPrevious()
+            SpotifyCommand.PAUSE -> { controls.pause(); showOnGlasses("Paused") }
+            SpotifyCommand.PLAY -> { controls.play(); showOnGlasses("Playing") }
+        }
+    }
+
+    private fun showOnGlasses(text: String) {
+        if (transport.status.value.state != ConnectionState.CONNECTED) return
+        scope.launch { transport.showTextOnGlasses(text, "Spotify", useNotificationChannel = true) }
+    }
     fun next() = controller?.transportControls?.skipToNext()
     fun previous() = controller?.transportControls?.skipToPrevious()
 
@@ -105,10 +125,7 @@ class SpotifyWatcher(private val context: Context, private val transport: Glasse
     }
 
     private fun announce(now: NowPlaying) {
-        if (!_showOnGlasses.value || transport.status.value.state != ConnectionState.CONNECTED) return
-        scope.launch {
-            transport.showTextOnGlasses("${now.title}\n${now.artist}", "Spotify", useNotificationChannel = true)
-        }
+        if (_showOnGlasses.value) showOnGlasses("${now.title}\n${now.artist}")
     }
 
     companion object {

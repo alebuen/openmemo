@@ -24,6 +24,12 @@ interface OpenMemoPlugin {
     /** Return true if this plugin handled the removal. */
     fun onNotificationRemoved(sbn: StatusBarNotification): Boolean = false
 
+    /**
+     * Something the user said after a glasses long-press (after recording commands, before the AI).
+     * Return true to handle it as a command here; false lets it go on to the AI service.
+     */
+    fun onVoiceCommand(text: String): Boolean = false
+
     @Composable
     fun Screen(app: OpenMemoApp)
 }

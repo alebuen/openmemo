@@ -58,6 +58,13 @@ object SpotifyPlugin : OpenMemoPlugin {
         return false
     }
 
+    /** Long-press the temple and say "next song", "previous song", "pause" or "play" (also in Hebrew). */
+    override fun onVoiceCommand(text: String): Boolean {
+        val command = SpotifyCommands.match(text) ?: return false
+        watcher.run(command)
+        return true
+    }
+
     @Composable
     override fun Screen(app: OpenMemoApp) {
         val now by watcher.nowPlaying.collectAsState()
@@ -94,7 +101,9 @@ object SpotifyPlugin : OpenMemoPlugin {
                     ?.let(context::startActivity)
             }) { Text("Open Spotify") }
             Text(
-                "On the glasses: put Play / pause, Next track or Previous track on the shortcuts panel (Settings → Glasses).",
+                "On the glasses: long-press the temple and say \"next song\", \"previous song\", \"pause\" or \"play\" " +
+                    "(\"שיר הבא\", \"שיר קודם\", \"עצור\", \"נגן\"). Or put Play / pause, Next and Previous on the " +
+                    "shortcuts panel (Settings → Glasses).",
                 color = TextMuted, fontSize = 12.sp
             )
         }
