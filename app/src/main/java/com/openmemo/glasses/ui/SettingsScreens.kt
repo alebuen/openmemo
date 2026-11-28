@@ -344,7 +344,22 @@ private fun CommandMatcherSettings(app: OpenMemoApp) {
             if (status.isNotEmpty()) Text(status, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         }
     }
+    SectionLabel("Actions")
+    GroupCard {
+        com.openmemo.glasses.ai.VoiceCommand.entries.forEachIndexed { i, command ->
+            if (i > 0) RowDivider()
+            SwitchRow(
+                command.label, command !in s.disabledVoiceCommands,
+                subtitle = command.phrases.take(3).joinToString(" · ") { "\"$it\"" }
+            ) { on ->
+                app.settingsStore.update {
+                    it.copy(disabledVoiceCommands = if (on) it.disabledVoiceCommands - command else it.disabledVoiceCommands + command)
+                }
+            }
+        }
+    }
     Text(
+        "Turned-off actions are sent to your AI service as a question. " +
         "Exact phrases: \"next\", \"pause\", \"record meeting\"… EmbeddingGemma also understands other wording " +
             "(\"I don't like this song\") and runs fully on the phone.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)

@@ -19,7 +19,7 @@ class GemmaCommandClassifier(private val context: Context) {
     val modelFile = File(dir, "model.tflite")
     val tokenizerFile = File(dir, "sentencepiece.model")
     private var model: GemmaEmbeddingModel? = null
-    private var examples: List<Pair<String, FloatArray>>? = null
+    private var examples: List<Pair<VoiceCommand, FloatArray>>? = null
 
     fun isInstalled() = modelFile.exists() && tokenizerFile.exists()
 
@@ -39,14 +39,14 @@ class GemmaCommandClassifier(private val context: Context) {
         }
     }
 
-    /** Blocking (first call loads the model, about a second). Returns a canonical command phrase or null. */
+    /** Blocking (first call loads the model, about a second). Returns the spoken command or null. */
     @Synchronized
-    fun classify(text: String): String? {
+    fun classify(text: String): VoiceCommand? {
         val started = System.currentTimeMillis()
         val m = model ?: GemmaEmbeddingModel(modelFile.path, tokenizerFile.path, false).also { model = it }
-        val ex = examples ?: CommandExamples.COMMANDS.flatMap { c -> c.examples.map { c.canonical to it } }.let { pairs ->
+        val ex = examples ?: CommandExamples.COMMANDS.flatMap { c -> c.examples.map { c.command to it } }.let { pairs ->
             val vectors = embedAll(m, pairs.map { it.second })
-            pairs.zip(vectors) { (canonical, _), v -> canonical to v }
+            pairs.zip(vectors) { (command, _), v -> command to v }
         }.also { examples = it }
         val (closest, score) = CommandExamples.best(embedAll(m, listOf(text)).single(), ex)
         val result = closest.takeIf { score >= CommandExamples.THRESHOLD }

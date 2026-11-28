@@ -142,6 +142,7 @@ data class AppSettings(
     /** Base address of an OpenAI-compatible server, e.g. https://host:8448 (tools/whisper-server). */
     val speechCustomUrl: String = "",
     val commandMatcher: CommandMatcher = CommandMatcher.KEYWORDS,
+    val disabledVoiceCommands: Set<com.openmemo.glasses.ai.VoiceCommand> = emptySet(),
 
     // All-Day Recording
     val recorderChunkMinutes: Int = 10,
@@ -265,6 +266,8 @@ class SettingsStore(context: Context) {
             speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
             speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
             commandMatcher = CommandMatcher.entries.firstOrNull { it.name == prefs.getString("cmd_matcher", null) } ?: d.commandMatcher,
+            disabledVoiceCommands = prefs.getStringSet("cmd_disabled", null).orEmpty()
+                .mapNotNull { n -> com.openmemo.glasses.ai.VoiceCommand.entries.firstOrNull { it.name == n } }.toSet(),
             recorderChunkMinutes = prefs.getInt("rec_chunk_min", d.recorderChunkMinutes),
             recorderUseBluetoothMic = prefs.getBoolean("rec_bt_mic", d.recorderUseBluetoothMic),
             tabs = prefs.getString("tabs_v1", null)?.let { raw ->
@@ -334,6 +337,7 @@ class SettingsStore(context: Context) {
             putString("stt_provider", s.speechProvider.name)
             putString("stt_custom_url", s.speechCustomUrl)
             putString("cmd_matcher", s.commandMatcher.name)
+            putStringSet("cmd_disabled", s.disabledVoiceCommands.map { it.name }.toSet())
             putInt("rec_chunk_min", s.recorderChunkMinutes)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)
             putString("tabs_v1", s.tabs.joinToString(",") { it.name })

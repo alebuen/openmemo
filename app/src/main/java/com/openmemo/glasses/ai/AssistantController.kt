@@ -64,15 +64,22 @@ class AssistantController(
      */
     fun onUtterance(spoken: String) {
         scope.launch {
-            val useGemma = settingsStore.settings.value.commandMatcher == CommandMatcher.GEMMA && commands.isInstalled()
-            val command = if (useGemma) runCatching { commands.classify(spoken) }
-                .onFailure { Log.w(TAG, "command model failed: ${it.message}") }.getOrNull() else null
-            handleUtterance(command ?: spoken, original = spoken)
+            val settings = settingsStore.settings.value
+            val useGemma = settings.commandMatcher == CommandMatcher.GEMMA && commands.isInstalled()
+            val command = (if (useGemma) runCatching { commands.classify(spoken) }
+                .onFailure { Log.w(TAG, "command model failed: ${it.message}") }.getOrNull() else null)
+                ?: VoiceCommands.match(spoken)
+            when {
+                command == null -> if (Plugins.all.none { it.onVoiceCommand(spoken) }) ask(spoken, source = "glasses_voice")
+                command in settings.disabledVoiceCommands -> ask(spoken, source = "glasses_voice")
+                else -> run(command, spoken)
+            }
         }
     }
 
-    private fun handleUtterance(text: String, original: String) {
-        when (VoiceCommands.match(text)) {
+    private suspend fun run(command: VoiceCommand, spoken: String) {
+        Log.i(TAG, "voice command ${command.name}")
+        when (command) {
             VoiceCommand.START_MEETING -> {
                 recordings.startMeeting()
                 announceMeeting(started = true)
@@ -81,7 +88,8 @@ class AssistantController(
                 recordings.stopMeeting()
                 announceMeeting(started = false)
             }
-            null -> if (Plugins.all.none { it.onVoiceCommand(text) }) scope.launch { ask(original, source = "glasses_voice") }
+            // Music actions are carried out by a plugin (Spotify); without one the words go to the AI.
+            else -> if (Plugins.all.none { it.onVoiceCommand(command.canonical) }) ask(spoken, source = "glasses_voice")
         }
     }
 

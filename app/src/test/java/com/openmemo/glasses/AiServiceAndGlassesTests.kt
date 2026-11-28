@@ -148,6 +148,15 @@ class CommandExamplesTest {
     private val examples = listOf("next song" to floatArrayOf(1f, 0f), "pause music" to floatArrayOf(0f, 1f))
 
     @org.junit.Test
+    fun musicAndMeetingPhrasesMatchWithoutClashing() {
+        val vc = com.openmemo.glasses.ai.VoiceCommands
+        org.junit.Assert.assertEquals(com.openmemo.glasses.ai.VoiceCommand.NEXT_SONG, vc.match("נקסט נקסט"))
+        org.junit.Assert.assertEquals(com.openmemo.glasses.ai.VoiceCommand.PAUSE_MUSIC, vc.match("stop"))
+        org.junit.Assert.assertEquals(com.openmemo.glasses.ai.VoiceCommand.STOP_MEETING, vc.match("stop recording"))
+        org.junit.Assert.assertNull(vc.match("what's next week"))
+    }
+
+    @org.junit.Test
     fun picksTheClosestCommandAboveTheThreshold() {
         org.junit.Assert.assertEquals("next song", com.openmemo.glasses.ai.CommandExamples.nearest(floatArrayOf(0.9f, 0.2f), examples))
     }
@@ -158,8 +167,9 @@ class CommandExamplesTest {
     }
 
     @org.junit.Test
-    fun everyCanonicalPhraseIsUnderstoodByTheKeywordMatchers() {
-        val recording = com.openmemo.glasses.ai.CommandExamples.COMMANDS.map { it.canonical }.filter { "record" in it }
-        recording.forEach { org.junit.Assert.assertNotNull(it, com.openmemo.glasses.ai.VoiceCommands.match(it)) }
+    fun everyCanonicalPhraseMatchesItsOwnCommand() {
+        com.openmemo.glasses.ai.VoiceCommand.entries.forEach {
+            org.junit.Assert.assertEquals(it, com.openmemo.glasses.ai.VoiceCommands.match(it.canonical))
+        }
     }
 }
