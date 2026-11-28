@@ -118,7 +118,9 @@ class VoiceAiEngine(
         testPcm: ByteArray? = null
     ) {
         if (_state.value.phase != VoiceAiPhase.LISTENING) return
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        val onDevice = settingsStore.settings.value.speechProvider == SpeechProvider.ON_DEVICE &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        val sr = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { Log.d(TAG, "ready") }
@@ -184,7 +186,7 @@ class VoiceAiEngine(
             else -> null
         }
         feed?.addTo(intent)
-        Log.i(TAG, "listening via ${if (testPcm != null) "test clip" else if (feed != null) "glasses mic" else "recognizer's own mic"}")
+        Log.i(TAG, "listening (${if (onDevice) "on-device" else "Google"} recognizer) via ${if (testPcm != null) "test clip" else if (feed != null) "glasses mic" else "recognizer's own mic"}")
         sr.startListening(intent)
         // Noise or music can keep the recognizer "hearing speech" for a minute; stop and take the result.
         mainHandler.postDelayed({ if (recognizer === sr) sr.stopListening() }, MAX_LISTEN_MS)
@@ -193,7 +195,7 @@ class VoiceAiEngine(
     private fun cloudProviderReady(): Boolean {
         val s = settingsStore.settings.value
         return when (s.speechProvider) {
-            SpeechProvider.PHONE -> false
+            SpeechProvider.PHONE, SpeechProvider.ON_DEVICE -> false
             SpeechProvider.CUSTOM -> s.speechCustomUrl.isNotBlank()
             SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS -> secretStore.speechApiKey(s.speechProvider).isNotEmpty()
         }

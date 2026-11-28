@@ -43,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.data.SpeechProvider
+import com.openmemo.glasses.data.CommandMatcher
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
 import com.openmemo.glasses.data.AppTab
 import com.openmemo.glasses.data.GlassesShortcut
 import com.openmemo.glasses.data.LongPressAction
@@ -288,6 +292,63 @@ private fun AiServiceSettings(app: OpenMemoApp) {
     }
     SectionLabel("Speech to text")
     SpeechProviderSettings(app)
+    SectionLabel("Voice commands")
+    CommandMatcherSettings(app)
+}
+
+@Composable
+private fun CommandMatcherSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    val scope = rememberCoroutineScope()
+    val classifier = app.commandClassifier
+    var installed by remember { mutableStateOf(classifier.isInstalled()) }
+    var status by remember { mutableStateOf("") }
+    var testText by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            val imported = runCatching { classifier.import(uris) }
+            installed = classifier.isInstalled()
+            status = imported.fold({ "Imported: ${it.joinToString()}" }, { "Import failed: ${it.message}" })
+        }
+    }
+    GroupCard {
+        ChoiceRow("Understand commands with", CommandMatcher.entries, s.commandMatcher, label = { it.label }) { v ->
+            app.settingsStore.update { it.copy(commandMatcher = v) }
+        }
+        if (s.commandMatcher == CommandMatcher.GEMMA) {
+            Text(
+                if (installed) "Model installed." else "Model missing. From huggingface.co/litert-community/embeddinggemma-300m download " +
+                    "embeddinggemma-300M_seq256_mixed-precision.tflite and sentencepiece.model, then import both.",
+                color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import model files") }
+            }
+            if (installed) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = testText, onValueChange = { testText = it }, singleLine = true,
+                    label = { Text("Try a sentence") }, modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.padding(vertical = 8.dp)) {
+                    Spacer(Modifier.weight(1f))
+                    Button(enabled = testText.isNotBlank(), onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            status = runCatching { app.commandClassifier.classify(testText) }
+                                .fold({ "→ ${it ?: "no command (goes to the AI)"}" }, { "Model error: ${it.message}" })
+                        }
+                    }) { Text("Test") }
+                }
+            }
+            if (status.isNotEmpty()) Text(status, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        }
+    }
+    Text(
+        "Exact phrases: \"next\", \"pause\", \"record meeting\"… EmbeddingGemma also understands other wording " +
+            "(\"I don't like this song\") and runs fully on the phone.",
+        color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)
+    )
 }
 
 @Composable
@@ -301,7 +362,7 @@ private fun SpeechProviderSettings(app: OpenMemoApp) {
         ChoiceRow("Provider", SpeechProvider.entries, s.speechProvider, label = { it.label }) { v ->
             app.settingsStore.update { it.copy(speechProvider = v) }
         }
-        if (s.speechProvider != SpeechProvider.PHONE) {
+        if (s.speechProvider != SpeechProvider.PHONE && s.speechProvider != SpeechProvider.ON_DEVICE) {
             if (s.speechProvider == SpeechProvider.CUSTOM) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -333,6 +394,8 @@ private fun SpeechProviderSettings(app: OpenMemoApp) {
     Text(
         if (s.speechProvider == SpeechProvider.PHONE)
             "Android's free recognizer. It listens through the phone's mic, so keep the phone near you."
+        else if (s.speechProvider == SpeechProvider.ON_DEVICE)
+            "Android's offline recognizer (Android 12+). Free and private; tries the glasses mic first."
         else
             "Records the glasses mic and sends the clip to ${s.speechProvider.label}. Keys are stored encrypted. " +
                 "If the app wasn't opened since the last update, Android blocks background recording and the phone recognizer is used.",

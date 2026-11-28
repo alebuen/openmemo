@@ -33,9 +33,16 @@ enum class GlassesShortcut(val id: Int, val label: String) {
 /** Who turns what you say into text. PHONE is Android's free recognizer; the others get the glasses-mic audio. */
 enum class SpeechProvider(val label: String) {
     PHONE("Phone (free, phone mic)"),
+    ON_DEVICE("Phone on-device (free, offline)"),
     OPENAI("OpenAI"),
     ELEVENLABS("ElevenLabs"),
     CUSTOM("Custom (OpenAI-compatible)")
+}
+
+/** How a recognized sentence becomes a command (next song, record meeting…) instead of an AI question. */
+enum class CommandMatcher(val label: String) {
+    KEYWORDS("Exact phrases"),
+    GEMMA("EmbeddingGemma on the phone")
 }
 
 /** What OpenMemo does when you long-press the glasses temple button (RX 0x0C/0x20). */
@@ -134,6 +141,7 @@ data class AppSettings(
     val speechProvider: SpeechProvider = SpeechProvider.PHONE,
     /** Base address of an OpenAI-compatible server, e.g. https://host:8448 (tools/whisper-server). */
     val speechCustomUrl: String = "",
+    val commandMatcher: CommandMatcher = CommandMatcher.KEYWORDS,
 
     // All-Day Recording
     val recorderChunkMinutes: Int = 10,
@@ -256,6 +264,7 @@ class SettingsStore(context: Context) {
             aiLanguage = prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage,
             speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
             speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
+            commandMatcher = CommandMatcher.entries.firstOrNull { it.name == prefs.getString("cmd_matcher", null) } ?: d.commandMatcher,
             recorderChunkMinutes = prefs.getInt("rec_chunk_min", d.recorderChunkMinutes),
             recorderUseBluetoothMic = prefs.getBoolean("rec_bt_mic", d.recorderUseBluetoothMic),
             tabs = prefs.getString("tabs_v1", null)?.let { raw ->
@@ -324,6 +333,7 @@ class SettingsStore(context: Context) {
             putString("ai_lang", s.aiLanguage)
             putString("stt_provider", s.speechProvider.name)
             putString("stt_custom_url", s.speechCustomUrl)
+            putString("cmd_matcher", s.commandMatcher.name)
             putInt("rec_chunk_min", s.recorderChunkMinutes)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)
             putString("tabs_v1", s.tabs.joinToString(",") { it.name })

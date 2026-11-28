@@ -43,6 +43,8 @@ class OpenMemoApp : Application() {
         private set
     lateinit var uploads: UploadQueue
         private set
+    lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
+        private set
     lateinit var assistant: AssistantController
         private set
 
@@ -60,9 +62,10 @@ class OpenMemoApp : Application() {
         aiInbox = AiInbox(this)
         recordings = RecordingManager(this, settingsStore)
         uploads = UploadQueue(this, settingsStore, aiClient, recordings)
+        commandClassifier = com.openmemo.glasses.ai.GemmaCommandClassifier(this)
         assistant = AssistantController(
             settingsStore, transport, voiceAi, aiClient, aiInbox,
-            ReplyPlayer(this, settingsStore, transport), recordings, uploads
+            ReplyPlayer(this, settingsStore, transport), recordings, uploads, commandClassifier
         )
         aiClient.restart()
         Plugins.all.forEach { it.start(this) }

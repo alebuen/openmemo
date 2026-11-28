@@ -143,3 +143,23 @@ class SpeechToTextTests {
         org.junit.Assert.assertEquals(500, (1..600).first { talker.onFrame(5000.0) }) // 10 s cap
     }
 }
+
+class CommandExamplesTest {
+    private val examples = listOf("next song" to floatArrayOf(1f, 0f), "pause music" to floatArrayOf(0f, 1f))
+
+    @org.junit.Test
+    fun picksTheClosestCommandAboveTheThreshold() {
+        org.junit.Assert.assertEquals("next song", com.openmemo.glasses.ai.CommandExamples.nearest(floatArrayOf(0.9f, 0.2f), examples))
+    }
+
+    @org.junit.Test
+    fun returnsNullWhenNothingIsCloseEnough() {
+        org.junit.Assert.assertNull(com.openmemo.glasses.ai.CommandExamples.nearest(floatArrayOf(1f, 1f), examples))
+    }
+
+    @org.junit.Test
+    fun everyCanonicalPhraseIsUnderstoodByTheKeywordMatchers() {
+        val recording = com.openmemo.glasses.ai.CommandExamples.COMMANDS.map { it.canonical }.filter { "record" in it }
+        recording.forEach { org.junit.Assert.assertNotNull(it, com.openmemo.glasses.ai.VoiceCommands.match(it)) }
+    }
+}

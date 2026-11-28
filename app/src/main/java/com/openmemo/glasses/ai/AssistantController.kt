@@ -2,6 +2,7 @@ package com.openmemo.glasses.ai
 
 import android.util.Log
 import com.openmemo.glasses.bluetooth.GlassesTransport
+import com.openmemo.glasses.data.CommandMatcher
 import com.openmemo.glasses.data.SettingsStore
 import com.openmemo.glasses.plugins.Plugins
 import com.openmemo.glasses.service.RecordingKind
@@ -26,7 +27,8 @@ class AssistantController(
     private val inbox: AiInbox,
     private val player: ReplyPlayer,
     private val recordings: RecordingManager,
-    private val uploads: UploadQueue
+    private val uploads: UploadQueue,
+    private val commands: GemmaCommandClassifier
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -56,8 +58,20 @@ class AssistantController(
         announceMeeting(started = !wasRecording)
     }
 
-    /** Handles recognized speech: a local recording command, or a request to the AI service. */
-    fun onUtterance(text: String) {
+    /**
+     * Handles recognized speech: a local command (recording, music) or a request to the AI service.
+     * With EmbeddingGemma on, a free-form sentence ("I don't like this song") is first mapped to its command.
+     */
+    fun onUtterance(spoken: String) {
+        scope.launch {
+            val useGemma = settingsStore.settings.value.commandMatcher == CommandMatcher.GEMMA && commands.isInstalled()
+            val command = if (useGemma) runCatching { commands.classify(spoken) }
+                .onFailure { Log.w(TAG, "command model failed: ${it.message}") }.getOrNull() else null
+            handleUtterance(command ?: spoken, original = spoken)
+        }
+    }
+
+    private fun handleUtterance(text: String, original: String) {
         when (VoiceCommands.match(text)) {
             VoiceCommand.START_MEETING -> {
                 recordings.startMeeting()
@@ -67,7 +81,7 @@ class AssistantController(
                 recordings.stopMeeting()
                 announceMeeting(started = false)
             }
-            null -> if (Plugins.all.none { it.onVoiceCommand(text) }) scope.launch { ask(text, source = "glasses_voice") }
+            null -> if (Plugins.all.none { it.onVoiceCommand(text) }) scope.launch { ask(original, source = "glasses_voice") }
         }
     }
 

@@ -35,7 +35,7 @@ object CloudSpeechToText {
                 request.url(if (provider == SpeechProvider.OPENAI) "https://api.openai.com/v1/audio/transcriptions" else transcriptionsUrl(customUrl))
                 if (apiKey.isNotEmpty()) request.header("Authorization", "Bearer $apiKey")
             }
-            SpeechProvider.PHONE -> error("the phone recognizer doesn't use a cloud request")
+            SpeechProvider.PHONE, SpeechProvider.ON_DEVICE -> error("phone recognizers don't use a cloud request")
         }
         return request.post(form.build()).build()
     }

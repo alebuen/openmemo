@@ -85,11 +85,23 @@ acknowledged, so nothing is lost when the connection drops.
 - A working mock server (Python, speaks Hebrew and English on macOS): [tools/mock-ai-service](tools/mock-ai-service)
 - In the app: **Settings → AI service**. Enter the address and API key; the key is stored encrypted on the phone.
 
+### Voice commands
+
+**Settings → AI service → Voice commands** decides what counts as a command (next song, pause, record meeting…)
+instead of a question for the AI:
+
+- **Exact phrases** (default): "next", "pause", "record meeting", "הקלט פגישה"…
+- **EmbeddingGemma on the phone**: also understands other wording ("I don't like this song", "shut the music
+  off") and runs fully offline. Download `embeddinggemma-300M_seq256_mixed-precision.tflite` and
+  `sentencepiece.model` from [litert-community/embeddinggemma-300m](https://huggingface.co/litert-community/embeddinggemma-300m)
+  (accept Google's Gemma license first) and tap **Import model files**.
+
 ### Speech to text
 
 **Settings → AI service → Speech to text** chooses who turns your voice into text:
 
 - **Phone** (default): Android's free recognizer. It uses the phone's mic, so keep the phone near you.
+- **Phone on-device**: Android's offline recognizer (Android 12+), free and private.
 - **OpenAI**, **ElevenLabs**: records the glasses mic and sends the clip to their API with your key.
 - **Custom**: any OpenAI-compatible `/v1/audio/transcriptions` server. [tools/whisper-server](tools/whisper-server)
   runs Whisper on a small home server (the English `tiny.en` model answers a short command in under a second
