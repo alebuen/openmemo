@@ -51,6 +51,11 @@ class GlassesForegroundService : Service() {
         const val ACTION_DEBUG_UTTERANCE = "com.openmemo.glasses.DEBUG_UTTERANCE"
         const val ACTION_DEBUG_SHORTCUT = "com.openmemo.glasses.DEBUG_SHORTCUT"
         const val ACTION_DEBUG_LONG_PRESS = "com.openmemo.glasses.DEBUG_LONG_PRESS"
+        const val ACTION_DEBUG_RECOGNIZE_WAV = "com.openmemo.glasses.DEBUG_RECOGNIZE_WAV"
+
+        /** True when this service holds the microphone type, so the app may record in the background. */
+        @Volatile
+        var micAllowed = false
         const val ACTION_DEBUG_AI_CONFIG = "com.openmemo.glasses.DEBUG_AI_CONFIG"
 
         /** Starts the service. From the background Android may refuse; then the next app open starts it. */
@@ -74,6 +79,11 @@ class GlassesForegroundService : Service() {
                 ACTION_DEBUG_UTTERANCE -> if (isDebuggable()) app.assistant.onUtterance(intent.getStringExtra("text").orEmpty())
                 ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
                 ACTION_DEBUG_LONG_PRESS -> if (isDebuggable()) handleGlassesLongPress(app)
+                // Recognizes a 16 kHz mono 16-bit WAV through the same audio-feed path (no speaking needed).
+                ACTION_DEBUG_RECOGNIZE_WAV -> if (isDebuggable()) {
+                    val pcm = java.io.File(intent.getStringExtra("path").orEmpty()).readBytes().drop(44).toByteArray()
+                    app.voiceAi.startVoiceTurn(fromGlassesButton = true, testPcm = pcm) { text -> app.assistant.onUtterance(text) }
+                }
                 ACTION_DEBUG_AI_CONFIG -> if (isDebuggable()) {
                     app.settingsStore.update { it.copy(aiServiceUrl = intent.getStringExtra("url").orEmpty()) }
                     app.secretStore.aiApiKey = intent.getStringExtra("key").orEmpty()
@@ -97,6 +107,7 @@ class GlassesForegroundService : Service() {
                 addAction(ACTION_DEBUG_UTTERANCE)
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)
+                addAction(ACTION_DEBUG_RECOGNIZE_WAV)
                 addAction(ACTION_DEBUG_AI_CONFIG)
             },
             ContextCompat.RECEIVER_EXPORTED
@@ -259,7 +270,9 @@ class GlassesForegroundService : Service() {
             if (types == 0) types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             try {
                 ServiceCompat.startForeground(this, NOTIF_ID, notif, types)
+                micAllowed = (types and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
             } catch (e: SecurityException) {
+                micAllowed = false
                 // Started from the background (boot/update): Android refuses the microphone type until the
                 // app is opened once. Keep the glasses link and buttons working without it.
                 Log.w("OpenMemoService", "microphone type refused in background: ${e.message}")

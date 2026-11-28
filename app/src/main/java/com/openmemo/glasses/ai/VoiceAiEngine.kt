@@ -15,6 +15,7 @@ import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.data.SettingsStore
 import com.openmemo.glasses.protocol.HebrewGlyphEngine
 import com.openmemo.glasses.protocol.MemoProtocol
+import com.openmemo.glasses.service.GlassesForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +46,9 @@ class VoiceAiEngine(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var turnEnd: (() -> Unit)? = null
+    private var feed: RecognizerAudioFeed? = null
+    /** Languages whose recognizer rejected supplied audio (no offline pack); they use the phone mic. */
+    private val noOfflineFeedLanguages = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(VoiceAiState())
     val state: StateFlow<VoiceAiState> = _state.asStateFlow()
@@ -58,6 +62,7 @@ class VoiceAiEngine(
         promptHeader: String = "AI",
         listeningHint: String? = null,
         onTurnEnd: (() -> Unit)? = null,
+        testPcm: ByteArray? = null,
         onTranscript: (String) -> Unit
     ) {
         mainHandler.post {
@@ -71,7 +76,10 @@ class VoiceAiEngine(
             val routedBtMic = settingsStore.settings.value.recorderUseBluetoothMic && BluetoothMicRouter.acquireGlassesMic(context)
             scope.launch { showListening(fromGlassesButton, promptHeader, listeningHint) }
             // Give the Bluetooth SCO link time to open before the recognizer grabs the mic.
-            mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript) }, if (routedBtMic) 2800L else 0L)
+            // Feed the glasses mic to the recognizer when Android lets us record in the background
+            // (service started with the microphone type, i.e. the app was opened since the last update).
+            val useGlassesMic = routedBtMic && GlassesForegroundService.micAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript, useGlassesMic = useGlassesMic, testPcm = testPcm) }, if (routedBtMic) 2800L else 0L)
         }
     }
 
@@ -89,7 +97,13 @@ class VoiceAiEngine(
         transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
     }
 
-    private fun listen(fromGlassesButton: Boolean, onTranscript: (String) -> Unit, attempt: Int = 0) {
+    private fun listen(
+        fromGlassesButton: Boolean,
+        onTranscript: (String) -> Unit,
+        attempt: Int = 0,
+        useGlassesMic: Boolean = false,
+        testPcm: ByteArray? = null
+    ) {
         if (_state.value.phase != VoiceAiPhase.LISTENING) return
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = sr
@@ -113,10 +127,21 @@ class VoiceAiEngine(
                 }
                 Log.w(TAG, "recognizer error $error (attempt ${attempt + 1})")
                 // Google's online recognizer drops connections now and then (marked retryable): try once more.
+                // Supplied audio only works with an offline language pack (Google has none for Hebrew):
+                // fall back to the recognizer's own (phone) mic and don't try the glasses mic for this language again.
+                if (feed != null && testPcm == null && error in FEED_REJECTED_ERRORS) {
+                    noOfflineFeedLanguages += settingsStore.settings.value.aiLanguage
+                    sr.destroy()
+                    recognizer = null
+                    closeFeed()
+                    mainHandler.post { listen(fromGlassesButton, onTranscript, attempt, useGlassesMic = false) }
+                    return
+                }
                 if (error in RETRYABLE_ERRORS && attempt == 0) {
                     sr.destroy()
                     recognizer = null
-                    mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript, attempt = 1) }, 300L)
+                    closeFeed()
+                    mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript, 1, useGlassesMic, testPcm) }, 300L)
                     return
                 }
                 fail(msg, fromGlassesButton)
@@ -135,12 +160,26 @@ class VoiceAiEngine(
                 _state.value = VoiceAiState(partialTranscript = text)
                 endTurn()
                 if (text.isNotEmpty()) onTranscript(text)
-                else if (fromGlassesButton) scope.launch { transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false) }
+                else if (fromGlassesButton) scope.launch { transport.showTextOnGlasses("Didn't catch that - try again", "AI", useNotificationChannel = false) }
             }
         })
         val intent = recognizerIntent()
         requestOfflinePackOnce(sr, intent)
+        feed = when {
+            testPcm != null -> RecognizerAudioFeed.fromPcm(testPcm)
+            useGlassesMic && settingsStore.settings.value.aiLanguage !in noOfflineFeedLanguages -> RecognizerAudioFeed.fromGlassesMic()
+            else -> null
+        }
+        feed?.addTo(intent)
+        Log.i(TAG, "listening via ${if (testPcm != null) "test clip" else if (feed != null) "glasses mic" else "recognizer's own mic"}")
         sr.startListening(intent)
+        // Noise or music can keep the recognizer "hearing speech" for a minute; stop and take the result.
+        mainHandler.postDelayed({ if (recognizer === sr) sr.stopListening() }, MAX_LISTEN_MS)
+    }
+
+    private fun closeFeed() {
+        feed?.close()
+        feed = null
     }
 
     private fun recognizerIntent(): Intent {
@@ -186,6 +225,7 @@ class VoiceAiEngine(
     private fun endTurn() {
         recognizer?.let { runCatching { it.stopListening() }; it.destroy() }
         recognizer = null
+        closeFeed()
         BluetoothMicRouter.releaseGlassesMic(context)
         val end = turnEnd
         turnEnd = null
@@ -198,6 +238,8 @@ class VoiceAiEngine(
 
     private companion object {
         const val TAG = "OpenMemoVoice"
+        const val MAX_LISTEN_MS = 10_000L
+        val FEED_REJECTED_ERRORS = setOf(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
         val RETRYABLE_ERRORS = setOf(
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
             SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED
