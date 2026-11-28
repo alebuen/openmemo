@@ -84,7 +84,10 @@ class GlassesForegroundService : Service() {
                     val pcm = java.io.File(intent.getStringExtra("path").orEmpty()).readBytes().drop(44).toByteArray()
                     app.voiceAi.startVoiceTurn(fromGlassesButton = true, testPcm = pcm) { text -> app.assistant.onUtterance(text) }
                 }
-                ACTION_DEBUG_AI_CONFIG -> if (isDebuggable()) {
+                ACTION_DEBUG_AI_CONFIG -> if (isDebuggable() && intent.hasExtra("speech_provider")) {
+                    val provider = com.openmemo.glasses.data.SpeechProvider.valueOf(intent.getStringExtra("speech_provider")!!)
+                    app.settingsStore.update { it.copy(speechProvider = provider, speechCustomUrl = intent.getStringExtra("speech_url").orEmpty()) }
+                } else if (isDebuggable()) {
                     app.settingsStore.update { it.copy(aiServiceUrl = intent.getStringExtra("url").orEmpty()) }
                     app.secretStore.aiApiKey = intent.getStringExtra("key").orEmpty()
                     app.aiClient.restart()

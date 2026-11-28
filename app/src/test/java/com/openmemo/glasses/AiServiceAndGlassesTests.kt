@@ -103,3 +103,43 @@ class AiServiceAndGlassesTests {
         assertEquals(5, MemoProtocol.setScreenOnTime(1).bodyFields[0].asUint8())
     }
 }
+
+class SpeechToTextTests {
+    private val wav = com.openmemo.glasses.ai.GlassesMicRecorder.toWav(ByteArray(3200))
+
+    @org.junit.Test
+    fun customUrlAcceptsBaseOrFullEndpoint() {
+        org.junit.Assert.assertEquals("https://h:8448/v1/audio/transcriptions", com.openmemo.glasses.ai.CloudSpeechToText.transcriptionsUrl("https://h:8448/"))
+        org.junit.Assert.assertEquals("https://h/x/audio/transcriptions", com.openmemo.glasses.ai.CloudSpeechToText.transcriptionsUrl("https://h/x/audio/transcriptions"))
+    }
+
+    @org.junit.Test
+    fun providersUseTheirOwnEndpointAndAuth() {
+        val eleven = com.openmemo.glasses.ai.CloudSpeechToText.buildRequest(com.openmemo.glasses.data.SpeechProvider.ELEVENLABS, "", "k", "en-US", wav)
+        org.junit.Assert.assertEquals("https://api.elevenlabs.io/v1/speech-to-text", eleven.url.toString())
+        org.junit.Assert.assertEquals("k", eleven.header("xi-api-key"))
+        val openai = com.openmemo.glasses.ai.CloudSpeechToText.buildRequest(com.openmemo.glasses.data.SpeechProvider.OPENAI, "", "k", "en-US", wav)
+        org.junit.Assert.assertEquals("Bearer k", openai.header("Authorization"))
+        val custom = com.openmemo.glasses.ai.CloudSpeechToText.buildRequest(com.openmemo.glasses.data.SpeechProvider.CUSTOM, "https://h:8448", "", "auto", wav)
+        org.junit.Assert.assertNull(custom.header("Authorization"))
+    }
+
+    @org.junit.Test
+    fun wavHeaderDescribes16kMono() {
+        org.junit.Assert.assertEquals(44 + 3200, wav.size)
+        org.junit.Assert.assertEquals("RIFF", String(wav, 0, 4))
+        org.junit.Assert.assertEquals(16000, java.nio.ByteBuffer.wrap(wav, 24, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int)
+    }
+
+    @org.junit.Test
+    fun endOfSpeechStopsAfterPauseOrSilenceOrMax() {
+        val d = com.openmemo.glasses.ai.EndOfSpeechDetector()
+        repeat(25) { org.junit.Assert.assertFalse(d.onFrame(2000.0)) } // 0.5 s of speech
+        repeat(59) { org.junit.Assert.assertFalse(d.onFrame(100.0)) }
+        org.junit.Assert.assertTrue(d.onFrame(100.0)) // 1.2 s pause
+        val silent = com.openmemo.glasses.ai.EndOfSpeechDetector()
+        org.junit.Assert.assertEquals(250, (1..300).first { silent.onFrame(0.0) }) // 5 s with no speech
+        val talker = com.openmemo.glasses.ai.EndOfSpeechDetector()
+        org.junit.Assert.assertEquals(500, (1..600).first { talker.onFrame(5000.0) }) // 10 s cap
+    }
+}

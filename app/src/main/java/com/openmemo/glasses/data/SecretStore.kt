@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
-/** Encrypted storage (Android Keystore) for the AI service API key. Never log the value. */
+/** Encrypted storage (Android Keystore) for API keys. Never log the values. */
 class SecretStore(context: Context) {
     private val prefs = EncryptedSharedPreferences.create(
         context,
@@ -17,6 +17,12 @@ class SecretStore(context: Context) {
     var aiApiKey: String
         get() = prefs.getString(KEY_AI_API_KEY, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_AI_API_KEY, value.trim()).apply()
+
+    /** API key for a speech-to-text provider (one per provider, so switching keeps each key). */
+    fun speechApiKey(provider: SpeechProvider): String = prefs.getString("stt_key_${provider.name}", "").orEmpty()
+
+    fun setSpeechApiKey(provider: SpeechProvider, value: String) =
+        prefs.edit().putString("stt_key_${provider.name}", value.trim()).apply()
 
     private companion object {
         const val KEY_AI_API_KEY = "ai_api_key"

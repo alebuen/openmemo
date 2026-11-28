@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
+import com.openmemo.glasses.data.SpeechProvider
 import com.openmemo.glasses.data.AppTab
 import com.openmemo.glasses.data.GlassesShortcut
 import com.openmemo.glasses.data.LongPressAction
@@ -285,8 +286,56 @@ private fun AiServiceSettings(app: OpenMemoApp) {
         RowDivider()
         SwitchRow("Allow proactive messages", s.aiAllowProactive) { v -> app.settingsStore.update { it.copy(aiAllowProactive = v) } }
     }
+    SectionLabel("Speech to text")
+    SpeechProviderSettings(app)
+}
+
+@Composable
+private fun SpeechProviderSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    var url by remember { mutableStateOf(s.speechCustomUrl) }
+    var key by remember(s.speechProvider) { mutableStateOf("") }
+    var savedTick by remember { mutableStateOf(0) }
+    val hasKey = remember(s.speechProvider, savedTick) { app.secretStore.speechApiKey(s.speechProvider).isNotEmpty() }
+    GroupCard {
+        ChoiceRow("Provider", SpeechProvider.entries, s.speechProvider, label = { it.label }) { v ->
+            app.settingsStore.update { it.copy(speechProvider = v) }
+        }
+        if (s.speechProvider != SpeechProvider.PHONE) {
+            if (s.speechProvider == SpeechProvider.CUSTOM) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = url, onValueChange = { url = it.trim() }, singleLine = true,
+                    label = { Text("Server address (https://host:port)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = key, onValueChange = { key = it }, singleLine = true,
+                label = { Text(if (hasKey) "API key (saved, type to replace)" else if (s.speechProvider == SpeechProvider.CUSTOM) "API key (optional)" else "API key") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            val urlValid = s.speechProvider != SpeechProvider.CUSTOM || url.startsWith("https://") || url.startsWith("http://")
+            Row(Modifier.padding(vertical = 10.dp)) {
+                Spacer(Modifier.weight(1f))
+                Button(enabled = urlValid, onClick = {
+                    app.settingsStore.update { it.copy(speechCustomUrl = url) }
+                    if (key.isNotBlank()) app.secretStore.setSpeechApiKey(s.speechProvider, key)
+                    key = ""
+                    savedTick++
+                }) { Text("Save") }
+            }
+        }
+    }
     Text(
-        "Speech is transcribed on the phone (free, works offline for Hebrew and English). The key is stored encrypted.",
+        if (s.speechProvider == SpeechProvider.PHONE)
+            "Android's free recognizer. It listens through the phone's mic, so keep the phone near you."
+        else
+            "Records the glasses mic and sends the clip to ${s.speechProvider.label}. Keys are stored encrypted. " +
+                "If the app wasn't opened since the last update, Android blocks background recording and the phone recognizer is used.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)
     )
 }

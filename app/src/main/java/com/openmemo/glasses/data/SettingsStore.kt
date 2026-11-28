@@ -30,6 +30,14 @@ enum class GlassesShortcut(val id: Int, val label: String) {
     }
 }
 
+/** Who turns what you say into text. PHONE is Android's free recognizer; the others get the glasses-mic audio. */
+enum class SpeechProvider(val label: String) {
+    PHONE("Phone (free, phone mic)"),
+    OPENAI("OpenAI"),
+    ELEVENLABS("ElevenLabs"),
+    CUSTOM("Custom (OpenAI-compatible)")
+}
+
 /** What OpenMemo does when you long-press the glasses temple button (RX 0x0C/0x20). */
 enum class LongPressAction(val label: String) {
     ASK_AI("Ask AI (say \"record meeting\" to record)"),
@@ -123,6 +131,9 @@ data class AppSettings(
 
     // Voice AI (Custom User Server)
     val aiLanguage: String = "he-IL",
+    val speechProvider: SpeechProvider = SpeechProvider.PHONE,
+    /** Base address of an OpenAI-compatible server, e.g. https://host:8448 (tools/whisper-server). */
+    val speechCustomUrl: String = "",
 
     // All-Day Recording
     val recorderChunkMinutes: Int = 10,
@@ -243,6 +254,8 @@ class SettingsStore(context: Context) {
             teleWpm = prefs.getInt("tele_wpm", d.teleWpm),
             teleVolumeKeyTurn = prefs.getBoolean("tele_vol_turn", d.teleVolumeKeyTurn),
             aiLanguage = prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage,
+            speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
+            speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
             recorderChunkMinutes = prefs.getInt("rec_chunk_min", d.recorderChunkMinutes),
             recorderUseBluetoothMic = prefs.getBoolean("rec_bt_mic", d.recorderUseBluetoothMic),
             tabs = prefs.getString("tabs_v1", null)?.let { raw ->
@@ -309,6 +322,8 @@ class SettingsStore(context: Context) {
             putInt("tele_wpm", s.teleWpm)
             putBoolean("tele_vol_turn", s.teleVolumeKeyTurn)
             putString("ai_lang", s.aiLanguage)
+            putString("stt_provider", s.speechProvider.name)
+            putString("stt_custom_url", s.speechCustomUrl)
             putInt("rec_chunk_min", s.recorderChunkMinutes)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)
             putString("tabs_v1", s.tabs.joinToString(",") { it.name })

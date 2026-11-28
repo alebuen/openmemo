@@ -12,7 +12,9 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import com.openmemo.glasses.bluetooth.BluetoothMicRouter
 import com.openmemo.glasses.bluetooth.GlassesTransport
+import com.openmemo.glasses.data.SecretStore
 import com.openmemo.glasses.data.SettingsStore
+import com.openmemo.glasses.data.SpeechProvider
 import com.openmemo.glasses.protocol.HebrewGlyphEngine
 import com.openmemo.glasses.protocol.MemoProtocol
 import com.openmemo.glasses.service.GlassesForegroundService
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class VoiceAiPhase { IDLE, LISTENING, ERROR }
 
@@ -40,13 +43,16 @@ data class VoiceAiState(
 class VoiceAiEngine(
     private val context: Context,
     private val settingsStore: SettingsStore,
-    private val transport: GlassesTransport
+    private val transport: GlassesTransport,
+    private val secretStore: SecretStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var turnEnd: (() -> Unit)? = null
     private var feed: RecognizerAudioFeed? = null
+    /** Set to stop a cloud-provider recording in progress. */
+    private var cloudCancel: AtomicBoolean? = null
     /** Languages whose recognizer rejected supplied audio (no offline pack); they use the phone mic. */
     private val noOfflineFeedLanguages = mutableSetOf<String>()
 
@@ -79,7 +85,14 @@ class VoiceAiEngine(
             // Feed the glasses mic to the recognizer when Android lets us record in the background
             // (service started with the microphone type, i.e. the app was opened since the last update).
             val useGlassesMic = routedBtMic && GlassesForegroundService.micAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-            mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript, useGlassesMic = useGlassesMic, testPcm = testPcm) }, if (routedBtMic) 2800L else 0L)
+            val useCloud = cloudProviderReady() && (testPcm != null || GlassesForegroundService.micAllowed)
+            if (!useCloud && settingsStore.settings.value.speechProvider != SpeechProvider.PHONE) {
+                Log.w(TAG, "speech provider not usable now (not configured, or no background mic); using the phone recognizer")
+            }
+            mainHandler.postDelayed({
+                if (useCloud) listenWithCloud(fromGlassesButton, onTranscript, testPcm)
+                else listen(fromGlassesButton, onTranscript, useGlassesMic = useGlassesMic, testPcm = testPcm)
+            }, if (routedBtMic) 2800L else 0L)
         }
     }
 
@@ -177,6 +190,49 @@ class VoiceAiEngine(
         mainHandler.postDelayed({ if (recognizer === sr) sr.stopListening() }, MAX_LISTEN_MS)
     }
 
+    private fun cloudProviderReady(): Boolean {
+        val s = settingsStore.settings.value
+        return when (s.speechProvider) {
+            SpeechProvider.PHONE -> false
+            SpeechProvider.CUSTOM -> s.speechCustomUrl.isNotBlank()
+            SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS -> secretStore.speechApiKey(s.speechProvider).isNotEmpty()
+        }
+    }
+
+    /** Records the glasses mic until you stop talking, then sends the clip to the chosen speech provider. */
+    private fun listenWithCloud(fromGlassesButton: Boolean, onTranscript: (String) -> Unit, testPcm: ByteArray?) {
+        if (_state.value.phase != VoiceAiPhase.LISTENING) return
+        val cancel = AtomicBoolean(false)
+        cloudCancel = cancel
+        val s = settingsStore.settings.value
+        scope.launch {
+            val pcm = testPcm ?: GlassesMicRecorder.recordUtterance(cancel)
+            if (cancel.get()) return@launch
+            Log.i(TAG, "recorded ${pcm.size / 32} ms; sending to ${s.speechProvider}")
+            if (fromGlassesButton) transport.showTextOnGlasses("…", "AI", useNotificationChannel = false)
+            val result = runCatching {
+                CloudSpeechToText.transcribe(
+                    s.speechProvider, s.speechCustomUrl, secretStore.speechApiKey(s.speechProvider),
+                    s.aiLanguage, GlassesMicRecorder.toWav(pcm)
+                )
+            }
+            mainHandler.post {
+                if (cloudCancel !== cancel) return@post
+                cloudCancel = null
+                result.onFailure { e ->
+                    Log.w(TAG, "speech provider failed: ${e.message}")
+                    fail("Speech service error: ${e.message}", fromGlassesButton)
+                }.onSuccess { text ->
+                    Log.i(TAG, "heard: $text")
+                    _state.value = VoiceAiState(partialTranscript = text)
+                    endTurn()
+                    if (text.isNotEmpty()) onTranscript(text)
+                    else if (fromGlassesButton) scope.launch { transport.showTextOnGlasses("Didn't catch that - try again", "AI", useNotificationChannel = false) }
+                }
+            }
+        }
+    }
+
     private fun closeFeed() {
         feed?.close()
         feed = null
@@ -226,6 +282,8 @@ class VoiceAiEngine(
         recognizer?.let { runCatching { it.stopListening() }; it.destroy() }
         recognizer = null
         closeFeed()
+        cloudCancel?.set(true)
+        cloudCancel = null
         BluetoothMicRouter.releaseGlassesMic(context)
         val end = turnEnd
         turnEnd = null
