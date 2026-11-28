@@ -85,6 +85,16 @@ acknowledged, so nothing is lost when the connection drops.
 - A working mock server (Python, speaks Hebrew and English on macOS): [tools/mock-ai-service](tools/mock-ai-service)
 - In the app: **Settings → AI service**. Enter the address and API key; the key is stored encrypted on the phone.
 
+### Speech to text
+
+**Settings → AI service → Speech to text** chooses who turns your voice into text:
+
+- **Phone** (default): Android's free recognizer. It uses the phone's mic, so keep the phone near you.
+- **OpenAI**, **ElevenLabs**: records the glasses mic and sends the clip to their API with your key.
+- **Custom**: any OpenAI-compatible `/v1/audio/transcriptions` server. [tools/whisper-server](tools/whisper-server)
+  runs Whisper on a small home server (the English `tiny.en` model answers a short command in under a second
+  on a 4-core CPU) and publishes it over Tailscale.
+
 ## Apps (plugins)
 
 Every app under the **Apps** tab is a plugin folder. Gradle finds the folders, compiles them and lists
@@ -124,7 +134,7 @@ app/src/main/java/com/openmemo/glasses/
   service/     Foreground service, notifications, recording + uploads, calendar, screenshots
   ui/          Compose screens
 plugins/       Committed apps (maps, spotify)
-tools/         Mock AI service
+tools/         Mock AI service, self-hosted Whisper server
 docs/          Protocol, AI service protocol, plugins guide
 ```
 

@@ -1,0 +1,12 @@
+services:
+  whisper:
+    image: openmemo-whisper:latest
+    container_name: openmemo-whisper
+    restart: unless-stopped
+    env_file: ./env.homeserver
+    # Loopback only: Tailscale Serve publishes it to the tailnet with HTTPS (phones can't resolve *.homeserver).
+    ports: ["127.0.0.1:8792:9000"]
+    networks: [system_default]
+networks:
+  system_default:
+    external: true
