@@ -48,8 +48,9 @@ class GemmaCommandClassifier(private val context: Context) {
             val vectors = embedAll(m, pairs.map { it.second })
             pairs.zip(vectors) { (canonical, _), v -> canonical to v }
         }.also { examples = it }
-        val result = CommandExamples.nearest(embedAll(m, listOf(text)).single(), ex)
-        Log.i(TAG, "\"$text\" -> ${result ?: "no command"} in ${System.currentTimeMillis() - started} ms")
+        val (closest, score) = CommandExamples.best(embedAll(m, listOf(text)).single(), ex)
+        val result = closest.takeIf { score >= CommandExamples.THRESHOLD }
+        Log.i(TAG, "\"$text\" -> ${result ?: "no command"} (closest $closest ${"%.2f".format(score)}) in ${System.currentTimeMillis() - started} ms")
         return result
     }
 

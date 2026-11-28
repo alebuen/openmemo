@@ -86,7 +86,7 @@ class VoiceAiEngine(
             // (service started with the microphone type, i.e. the app was opened since the last update).
             val useGlassesMic = routedBtMic && GlassesForegroundService.micAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             val useCloud = cloudProviderReady() && (testPcm != null || GlassesForegroundService.micAllowed)
-            if (!useCloud && settingsStore.settings.value.speechProvider != SpeechProvider.PHONE) {
+            if (!useCloud && settingsStore.settings.value.speechProvider !in setOf(SpeechProvider.PHONE, SpeechProvider.ON_DEVICE)) {
                 Log.w(TAG, "speech provider not usable now (not configured, or no background mic); using the phone recognizer")
             }
             mainHandler.postDelayed({
@@ -165,12 +165,15 @@ class VoiceAiEngine(
             override fun onPartialResults(partialResults: Bundle?) {
                 val partial = firstResult(partialResults)
                 if (partial.isEmpty() || partial == _state.value.partialTranscript) return
+                Log.d(TAG, "partial: $partial")
                 _state.value = _state.value.copy(partialTranscript = partial)
                 if (fromGlassesButton) scope.launch { showPartial(partial) }
             }
 
             override fun onResults(results: Bundle?) {
-                val text = firstResult(results)
+                Log.d(TAG, "raw results: ${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.size} hyps, partial so far '${_state.value.partialTranscript}'")
+                // Some recognizers (Pixel's on-device one with supplied audio) end with an empty final result; keep the last partial.
+                val text = firstResult(results).ifEmpty { _state.value.partialTranscript }
                 Log.i(TAG, "heard: $text")
                 _state.value = VoiceAiState(partialTranscript = text)
                 endTurn()

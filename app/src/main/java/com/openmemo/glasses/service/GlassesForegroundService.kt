@@ -80,6 +80,10 @@ class GlassesForegroundService : Service() {
                 ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
                 ACTION_DEBUG_LONG_PRESS -> if (isDebuggable()) handleGlassesLongPress(app)
                 // Recognizes a 16 kHz mono 16-bit WAV through the same audio-feed path (no speaking needed).
+                "com.openmemo.glasses.DEBUG_CLASSIFY" -> if (isDebuggable()) {
+                    val text = intent.getStringExtra("text").orEmpty()
+                    kotlin.concurrent.thread { app.commandClassifier.classify(text) } // logs the result, runs nothing
+                }
                 ACTION_DEBUG_RECOGNIZE_WAV -> if (isDebuggable()) {
                     val pcm = java.io.File(intent.getStringExtra("path").orEmpty()).readBytes().drop(44).toByteArray()
                     app.voiceAi.startVoiceTurn(fromGlassesButton = true, testPcm = pcm) { text -> app.assistant.onUtterance(text) }
@@ -108,6 +112,7 @@ class GlassesForegroundService : Service() {
             IntentFilter().apply {
                 addAction(ACTION_SNAP_GLASSES)
                 addAction(ACTION_DEBUG_UTTERANCE)
+                addAction("com.openmemo.glasses.DEBUG_CLASSIFY")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)
                 addAction(ACTION_DEBUG_RECOGNIZE_WAV)

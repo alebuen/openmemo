@@ -95,6 +95,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // EmbeddingGemma on the phone, for understanding spoken commands (model files are imported by the user).
     implementation("com.google.ai.edge.localagents:localagents-rag:0.3.0")
+    implementation("com.google.protobuf:protobuf-javalite:4.31.1") // used by localagents-rag but not declared
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
