@@ -67,6 +67,16 @@ class NavigationBridge(
         stopOnGlasses()
     }
 
+    /**
+     * Opens the navigation screen again with the current directions. The glasses don't report when the user
+     * closes that screen, so later turns would otherwise go to a closed screen.
+     */
+    fun reopenOnGlasses() {
+        val hud = _current.value ?: return
+        started = false
+        show(hud, force = true)
+    }
+
     /** Sends a short fake route so the user can check the glasses screen without driving. */
     fun runDemo() {
         scope.launch {

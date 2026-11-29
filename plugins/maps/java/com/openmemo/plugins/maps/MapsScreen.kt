@@ -48,7 +48,8 @@ fun MapsScreen(app: OpenMemoApp) {
             } else {
                 Text(h.distanceToNext.ifBlank { "—" }, color = HudGreen, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                 Text(h.instruction, color = TextPrimary, fontSize = 16.sp)
-                Text("${h.remainingDistance} · ${h.remainingTime} left", color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Text("${h.remainingDistance} · ${h.remainingTime} left", color = TextMuted, fontSize = 13.sp)
+                Button(onClick = { bridge.reopenOnGlasses() }, modifier = Modifier.padding(vertical = 10.dp)) { Text("Show on glasses") }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {

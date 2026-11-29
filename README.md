@@ -217,7 +217,8 @@ The current line always sits in the glasses' fixed focus box.
 ### Maps and Spotify
 
 - **Maps:** start directions in Google Maps. Each turn shows on the glasses' navigation screen with
-  distance, road and arrival time. Needs notification access.
+  distance, road and arrival time. Needs notification access. Closed the navigation screen on the glasses?
+  Tap **Show on glasses** in Apps → Maps, or long-press the temple and say "show navigation".
 - **Spotify:** Apps → Spotify shows the song with ⏮ ⏯ ⏭. New songs pop up on the glasses (switchable),
   and the voice commands and shortcuts panel control playback.
 

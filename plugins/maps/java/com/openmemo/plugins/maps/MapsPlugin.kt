@@ -32,6 +32,19 @@ object MapsPlugin : OpenMemoPlugin {
         return true
     }
 
+    /** Long-press the temple and say "show navigation" to bring the directions back after closing them. */
+    override fun onVoiceCommand(text: String): Boolean {
+        val spoken = text.lowercase().trim().trimEnd('.', '!')
+        if (spoken !in SHOW_PHRASES || bridge.current.value == null) return false
+        bridge.reopenOnGlasses()
+        return true
+    }
+
+    private val SHOW_PHRASES = setOf(
+        "show navigation", "show directions", "show the map", "show map", "navigation", "directions",
+        "הצג ניווט", "תראה ניווט", "ניווט"
+    )
+
     @Composable
     override fun Screen(app: OpenMemoApp) = MapsScreen(app)
 }
