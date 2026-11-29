@@ -3,9 +3,16 @@
 **An open-source Android companion app for the MemoMind One smart glasses.**
 
 OpenMemo talks to the glasses directly over Bluetooth. It doesn't use the MemoMind cloud and needs no
-account. It adds features the official app doesn't have: Hebrew on the lens, a teleprompter that
-follows your voice, your own AI assistant, meeting recording, Google Maps navigation, and apps you
-can add yourself.
+account. It adds features the official app doesn't have:
+
+- Hebrew on the lens
+- a teleprompter that follows your voice
+- voice commands that run on the phone
+- your own AI assistant
+- your own news feed
+- meeting recording
+- Google Maps navigation
+- apps you can add yourself
 
 > **Unofficial.** OpenMemo is a community project, not affiliated with or endorsed by MemoMind or
 > XGIMI. It uses the glasses' Bluetooth protocol for interoperability. Use it at your own risk.
@@ -16,47 +23,73 @@ can add yourself.
 
 *(Screenshots captured from the glasses' own display.)*
 
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Using it](#using-it)
+  - [Voice: long-press the temple](#voice-long-press-the-temple)
+  - [Speech to text](#speech-to-text)
+  - [Voice commands and EmbeddingGemma](#voice-commands-and-embeddinggemma)
+  - [News on the dashboard](#news-on-the-dashboard)
+  - [Your own AI service](#your-own-ai-service)
+  - [Recordings](#recordings)
+  - [Teleprompter](#teleprompter)
+  - [Maps and Spotify](#maps-and-spotify)
+  - [Glasses settings](#glasses-settings)
+- [Apps (plugins)](#apps-plugins)
+- [Build from source](#build-from-source)
+- [Developer tools](#developer-tools)
+- [Known limitations](#known-limitations)
+- [Contact](#contact)
+
 ## Features
 
 - **Hebrew on the glasses.** OpenMemo renders Hebrew glyphs on the phone and uploads them to the
-  glasses, so Hebrew text in notifications, the teleprompter, AI answers and navigation shows up correctly.
+  glasses. Hebrew then shows up correctly in notifications, the teleprompter, AI answers, news and navigation.
 - **Calendar without the crash.** Your phone calendar is read locally and the next events go straight to the
   glasses' dashboard. There's no cloud upload, so large calendars, which make the official app's sync
   fail, just work.
-- **Notifications** reach the glasses, with per-app filtering. You can reply with your voice (long-press
-  the temple) or with quick replies. Google Play services and Play Store notifications are filtered out.
-- **Teleprompter** with three modes:
-  - follows your voice (Hebrew and English, recognised on the phone)
-  - auto-scrolls at the words-per-minute you set
-  - turns pages with the phone's volume buttons or the glasses
-- **Your own AI assistant, hands-free.** Long-press the temple and speak. Replies can be text on the lens,
+- **Voice commands from the glasses.** Long-press the temple and say "next song", "pause the music" or
+  "record meeting".
+  - With **EmbeddingGemma** running on the phone, other wording works too ("I don't like this song").
+  - It runs offline, in about 0.3 s.
+  - Each action can be turned off.
+- **Choose your speech to text:** Android's free recognizer, its offline recognizer, OpenAI, ElevenLabs, or
+  your own Whisper server.
+- **News on the dashboard.** Pick RSS sources for AI, tech, finance, Bluesky accounts, or any feed. This
+  replaces the official news card.
+- **Your own AI assistant, hands-free.** Long-press the temple and ask. Replies can be text on the lens,
   voice in the glasses' speakers, or both, and can arrive minutes later. The protocol is open:
   [docs/AI_SERVICE_PROTOCOL.md](docs/AI_SERVICE_PROTOCOL.md).
-- **Meeting recording from the glasses.** Say "record meeting" or "stop recording", or use the shortcuts
-  panel. Optional all-day recording (off by default). Recordings upload to your own storage through your
-  AI service for transcription and summaries.
+- **Notifications** reach the glasses, with per-app filtering and quick replies. Google Play services and Play
+  Store notifications are filtered out.
+- **Teleprompter** with three modes:
+  - follows your voice
+  - scrolls at a words-per-minute speed you set
+  - turns pages with the phone's volume keys
+- **Meeting recording** from the glasses. Optional all-day recording is off by default. Recordings upload to
+  your own storage through your AI service.
 - **Maps.** Start directions in Google Maps and every turn appears on the glasses' native navigation screen.
-- **News.** Your own headlines on the glasses dashboard from RSS: AI, tech and finance sources out of the box
-  (TechCrunch, The Verge, OpenAI, Hacker News, Ars Technica, CNBC, Bloomberg, MarketWatch), Bluesky accounts,
-  or any feed you add.
 - **Spotify.** See the current song, control playback, and get a pop-up on the glasses for each new song.
 - **Glasses controls:**
-  - choose the 3 shortcuts-panel slots (Ask AI, Record meeting, media, volume, brightness)
-  - head-up wake, wear detection
-  - brightness, image height and distance, with live preview on the glasses
-- **Apps (plugins).** Add your own app by dropping a folder into `plugins/`; see [Apps](#apps-plugins).
-  You can also add web mini-apps (HTML/JS) from inside the app.
+  - the 3 shortcuts-panel slots
+  - head-up wake and wear detection
+  - brightness, image height and distance, with live preview
+- **Apps (plugins).** Add your own app by dropping a folder into `plugins/`. Web mini-apps (HTML/JS) can be
+  added from inside the app.
 - **Auto-reconnect** when the app starts, after updates, and when the glasses come back in range.
 
 ## Install
 
 ### 1. Get the APK
 
-- **Download:** take the latest `OpenMemo-*.apk` from the [Releases](../../releases) page, open it on your
+- **Download:** take the latest `OpenMemo-*.apk` from the [Releases](../../releases) page. Open it on your
   phone and allow "Install unknown apps" for your browser or file manager.
 - **Or build it yourself:** see [Build from source](#build-from-source).
 
-Android 8.0 or newer is required. It was tested on a Pixel 9a with Android 16.
+Android 8.0 or newer is required; voice commands from the glasses mic need Android 13 or newer. OpenMemo was
+tested on a Pixel 9a with Android 16.
 
 ### 2. First run
 
@@ -64,51 +97,138 @@ Android 8.0 or newer is required. It was tested on a Pixel 9a with Android 16.
 2. **Close the official MemoMind app** (force-stop it). The glasses accept only one app on their data channel.
 3. Open OpenMemo and allow **Bluetooth**, **Microphone**, **Calendar** and **Notifications**.
 4. On the **Home** screen, tap **Connect**. Next time it reconnects by itself.
-5. For notifications, Maps and Spotify, give OpenMemo **notification access**: Settings → Notifications in the app opens the system screen.
+5. For notifications, Maps and Spotify, give OpenMemo **notification access**: Settings → Notifications in
+   the app opens the system screen.
+6. After installing an update, **open the app once**. Android lets OpenMemo use the microphone in the
+   background only after that.
 
 ## Using it
 
 | Where | What |
 |---|---|
 | **Home** | Glasses status, battery, AI service status, the active recording, shortcuts |
-| **On the glasses** | Long-press the temple: talk to your AI. Say "record meeting" / "הקלט פגישה" or "stop recording" / "עצור הקלטה" to control recording. Shortcuts panel: your 3 chosen actions. |
-| **AI** | History of questions and answers (voice, text, or both) |
-| **Record** | Meetings (start and stop from the glasses) and all-day recording |
-| **Prompter** | Scripts. **Start on Glasses** follows your voice; **Auto WPM** scrolls; the volume keys turn pages |
-| **Apps** | Maps, Spotify, your plugins and web mini-apps |
-| **Settings** | Glasses (shortcuts panel, display, head-up), AI service, Recordings, Notifications, App layout (choose and reorder tabs, start page), Advanced (packet log, protocol lab) |
+| **On the glasses** | Long-press the temple to talk (commands or the AI); shortcuts panel with your 3 actions |
+| **AI** | History of questions and answers |
+| **Record** | Meetings and all-day recording |
+| **Prompter** | Scripts for the teleprompter |
+| **Apps** | News, Maps, Spotify, your plugins and web mini-apps |
+| **Settings** | Glasses, AI service (speech, voice commands), Recordings, Notifications, App layout, Advanced |
 
-### Your own AI service
+### Voice: long-press the temple
 
-OpenMemo connects to your service over one WebSocket (`wss://…`). It sends what you said and plays and
-shows whatever comes back, including long-running and proactive messages. Messages are queued and
-acknowledged, so nothing is lost when the connection drops.
-
-- Spec: [docs/AI_SERVICE_PROTOCOL.md](docs/AI_SERVICE_PROTOCOL.md)
-- A working mock server (Python, speaks Hebrew and English on macOS): [tools/mock-ai-service](tools/mock-ai-service)
-- In the app: **Settings → AI service**. Enter the address and API key; the key is stored encrypted on the phone.
-
-### Voice commands
-
-**Settings → AI service → Voice commands** decides what counts as a command (next song, pause, record meeting…)
-instead of a question for the AI:
-
-- **Exact phrases** (default): "next", "pause", "record meeting", "הקלט פגישה"…
-- **EmbeddingGemma on the phone**: also understands other wording ("I don't like this song", "shut the music
-  off") and runs fully offline. Download `embeddinggemma-300M_seq256_mixed-precision.tflite` and
-  `sentencepiece.model` from [litert-community/embeddinggemma-300m](https://huggingface.co/litert-community/embeddinggemma-300m)
-  (accept Google's Gemma license first) and tap **Import model files**.
+1. Long-press the glasses' temple button. The lens shows **Listening…**.
+2. Speak. Your words appear on the lens as you talk.
+3. Stop talking. About a second later OpenMemo acts:
+   - **a voice command** (next song, pause, record meeting…) runs at once and the window closes;
+   - **anything else** goes to your AI service as a question.
 
 ### Speech to text
 
-**Settings → AI service → Speech to text** chooses who turns your voice into text:
+**Settings → AI service → Speech to text → Provider**:
 
-- **Phone** (default): Android's free recognizer. It uses the phone's mic, so keep the phone near you.
-- **Phone on-device**: Android's offline recognizer (Android 12+), free and private.
-- **OpenAI**, **ElevenLabs**: records the glasses mic and sends the clip to their API with your key.
-- **Custom**: any OpenAI-compatible `/v1/audio/transcriptions` server. [tools/whisper-server](tools/whisper-server)
-  runs Whisper on a small home server (the English `tiny.en` model answers a short command in under a second
-  on a 4-core CPU) and publishes it over Tailscale.
+| Provider | Microphone | Cost | Notes |
+|---|---|---|---|
+| **Phone** (default) | the phone's | free | Android's recognizer. Keep the phone near you. Works for Hebrew. |
+| **Phone on-device** | the glasses' | free, offline | Android's offline recognizer (Android 12+). Best for English. |
+| **OpenAI** | the glasses' | paid | Paste an OpenAI API key. |
+| **ElevenLabs** | the glasses' | paid | Paste an ElevenLabs API key (Scribe). |
+| **Custom** | the glasses' | your server | Any OpenAI-compatible `/v1/audio/transcriptions` server, e.g. [tools/whisper-server](tools/whisper-server). |
+
+- Keys are stored encrypted on the phone.
+- Set **Speech language** (Hebrew or English) on the same screen.
+- Hebrew note: Google's recognizers can only use the glasses mic for languages with an offline speech pack,
+  and Hebrew has none. For Hebrew through the glasses mic, use OpenAI, ElevenLabs or a Custom server.
+
+### Voice commands and EmbeddingGemma
+
+**Settings → AI service → Voice commands** decides what counts as a command.
+
+- **Exact phrases** (default): "next", "pause", "record meeting", "הקלט פגישה"… Short phrases only, so
+  questions about songs or recordings still reach the AI.
+- **EmbeddingGemma on the phone**: understands other wording too ("I don't like this song", "shut the music
+  off"). It runs fully on the phone and needs no internet.
+
+**Actions.** The same screen lists every action with an on/off switch. A turned-off action's words go to
+the AI instead. The actions are:
+- start meeting recording
+- stop meeting recording
+- next song
+- previous song
+- pause music
+- play music
+
+**Set up EmbeddingGemma** (one time, about 180 MB):
+
+1. Open [huggingface.co/litert-community/embeddinggemma-300m](https://huggingface.co/litert-community/embeddinggemma-300m),
+   sign in and accept Google's Gemma license.
+2. On the phone, download `embeddinggemma-300M_seq256_mixed-precision.tflite` and `sentencepiece.model`.
+3. In OpenMemo choose **EmbeddingGemma on the phone**, tap **Import model files** and pick both files.
+4. Type a sentence in **Try a sentence** and tap **Test** to see which action it maps to.
+
+The model loads in the background when the app starts (about 0.2 s once its examples are cached; the very
+first load takes up to about 20 s). The matching threshold was tuned on the phone with 45 test sentences:
+44 were correct, and no question was ever mistaken for a command.
+
+### News on the dashboard
+
+**Apps → News** controls the news card on the glasses' dashboard.
+
+- **Sources:** switch sources on or off by group (★ = on by default):
+
+  | Group | Sources |
+  |---|---|
+  | AI | TechCrunch AI ★, The Verge AI ★, OpenAI News ★, MIT Technology Review AI, Hugging Face, Google AI |
+  | Tech | Hacker News ★, Ars Technica ★, The Verge, TechCrunch, BBC Technology |
+  | Finance | CNBC ★, Bloomberg Markets ★, MarketWatch ★, FT Markets |
+  | Bluesky | TechCrunch, The Verge |
+  | Israel | Globes, Geektime |
+
+- **Add a feed:** any RSS or Atom address. For a Bluesky account use `https://bsky.app/profile/<handle>/rss`.
+  X (Twitter) has no free feed.
+- **Update glasses** fetches now. Otherwise feeds refresh when the glasses connect and every 30 minutes.
+- The card shows 3 headlines (the glasses' format), so the next 3 rotate in every 10 minutes.
+
+### Your own AI service
+
+OpenMemo connects to your service over one WebSocket (`wss://…`). It sends what you said, then plays and
+shows whatever comes back, including long-running and proactive messages. Messages are queued and
+acknowledged, so nothing is lost when the connection drops.
+
+- **Settings → AI service:** enter the address and API key (stored encrypted).
+- Spec: [docs/AI_SERVICE_PROTOCOL.md](docs/AI_SERVICE_PROTOCOL.md).
+- A working mock server (Python, speaks Hebrew and English on macOS): [tools/mock-ai-service](tools/mock-ai-service).
+
+### Recordings
+
+- **Meetings:** say "record meeting" / "stop recording" after a long-press, or use the shortcuts panel.
+- **All-day recording** (off by default): Record tab.
+- Settings → Recordings chooses the microphone (glasses or phone), Wi-Fi-only uploads and the daily summary
+  time. Recordings upload through your AI service (`recording.uploadUrl`, see the protocol).
+
+### Teleprompter
+
+Prompter tab:
+- **Start on Glasses** follows your voice.
+- **Auto WPM** scrolls at the speed you set.
+- The phone's **volume keys** move 3 lines.
+
+The current line always sits in the glasses' fixed focus box.
+
+### Maps and Spotify
+
+- **Maps:** start directions in Google Maps. Each turn shows on the glasses' navigation screen with
+  distance, road and arrival time. Needs notification access.
+- **Spotify:** Apps → Spotify shows the song with ⏮ ⏯ ⏭. New songs pop up on the glasses (switchable),
+  and the voice commands and shortcuts panel control playback.
+
+### Glasses settings
+
+Settings → Glasses:
+- **Shortcuts panel:** which 3 actions it offers (Ask AI, Record meeting, media, volume, brightness).
+- **Temple long-press:** what the long-press does.
+- **Display:** brightness, auto brightness, image height and distance (live preview on the lens) and
+  screen-on time.
+- **Head-up wake** and **wear detection**.
 
 ## Apps (plugins)
 
@@ -121,9 +241,9 @@ them automatically.
 | `local-plugins/<name>/` | no, git-ignored | your personal build only (`assemblePersonalDebug`) |
 
 A plugin is a folder with `plugin.properties` (`class=...`) and a Kotlin `object` implementing
-`OpenMemoPlugin`: a title, an icon, a Compose screen, and optional hooks for app start and
-notifications. Full guide and template: **[docs/PLUGINS.md](docs/PLUGINS.md)**. The Spotify plugin is a
-small example to copy.
+`OpenMemoPlugin`: a title, an icon, a Compose screen, and optional hooks for app start, notifications and
+voice. Full guide and template: **[docs/PLUGINS.md](docs/PLUGINS.md)**. The Spotify and News plugins are
+small examples to copy.
 
 **Web mini-apps** don't need a build: open **Apps → My web apps** and paste HTML/JS. The page can call
 `window.MemoGlasses.showText(text, title)` to put text on the glasses.
@@ -139,56 +259,82 @@ adb install -r app/build/outputs/apk/standard/debug/app-standard-debug.apk
 
 With your own `local-plugins/`: `./gradlew assemblePersonalDebug`.
 
+**Releases:** GitHub Actions builds and tests every push. Pushing a `v*` tag (e.g. `git tag v0.2.0 && git push --tags`)
+publishes the APK on the Releases page.
+
 ### Project layout
 
 ```
 app/src/main/java/com/openmemo/glasses/
-  bluetooth/   SPP connection, framing, auto-reconnect
+  bluetooth/   SPP connection, framing, auto-reconnect, Bluetooth mic routing
   protocol/    Glasses commands (MemoProtocol), TLV codec, Hebrew glyph engine
-  ai/          Speech-to-text, AI service client, reply queue/player, teleprompter voice follower
+  ai/          Speech to text, voice commands, EmbeddingGemma, AI service client, reply player
   service/     Foreground service, notifications, recording + uploads, calendar, screenshots
   ui/          Compose screens
 plugins/       Committed apps (maps, news, spotify)
 tools/         Mock AI service, self-hosted Whisper server
-docs/          Protocol, AI service protocol, plugins guide
+docs/          Glasses protocol, AI service protocol, plugins guide
 ```
 
-### Developer tools
+## Developer tools
 
-- **Lens screenshots** (debug builds):
-  `adb shell am broadcast -a com.openmemo.glasses.ACTION_SNAP_GLASSES` saves
-  `/sdcard/Android/data/com.openmemo.glasses/files/screenshots/glasses_latest.png`.
-- **Simulate glasses input** (debug builds only):
-  - `...DEBUG_UTTERANCE --es text '...'` (as if spoken after a long-press)
-  - `...DEBUG_SHORTCUT --ei id 1` (as if a panel slot was picked)
-  - `...DEBUG_AI_CONFIG --es url ... --es key ...`
-- **Logcat tags:**
-  - `OpenMemoProto` (every Bluetooth frame)
-  - `OpenMemoAiLink`, `OpenMemoReplies` (AI)
-  - `OpenMemoPrompter` (voice follow)
-  - `OpenMemoNav` (Maps)
-- **Protocol reference:** [docs/PROTOCOL.md](docs/PROTOCOL.md).
+Debug builds accept these broadcasts (`adb shell am broadcast -p com.openmemo.glasses -a <action> …`):
+
+| Action | Extras | Does |
+|---|---|---|
+| `com.openmemo.glasses.ACTION_SNAP_GLASSES` | – | Saves what the lens shows to `/sdcard/Android/data/com.openmemo.glasses/files/screenshots/glasses_latest.png` |
+| `com.openmemo.glasses.DEBUG_UTTERANCE` | `--es text '...'` | As if spoken after a long-press (runs commands for real) |
+| `com.openmemo.glasses.DEBUG_CLASSIFY` | `--es text '...'` | Only logs which voice action EmbeddingGemma picks |
+| `com.openmemo.glasses.DEBUG_RECOGNIZE_WAV` | `--es path /sdcard/...wav` | Feeds a 16 kHz mono WAV to the recognizer, as if it came from the glasses mic |
+| `com.openmemo.glasses.DEBUG_SHORTCUT` | `--ei id 1` | As if a shortcuts-panel slot was picked |
+| `com.openmemo.glasses.DEBUG_DASHBOARD` | `--ei type N --es json '[...]'` | Sends a raw dashboard card (`0x02/0x08`) |
+| `com.openmemo.glasses.DEBUG_AI_CONFIG` | `--es url … --es key …` or `--es speech_provider CUSTOM --es speech_url …` | Configures the AI service or speech provider |
+
+**Logcat tags:**
+
+| Tag | What it logs |
+|---|---|
+| `OpenMemoProto` | every Bluetooth frame |
+| `OpenMemoVoice` | speech |
+| `OpenMemoCommands` | EmbeddingGemma |
+| `OpenMemoAssistant` | commands and AI requests |
+| `OpenMemoAiLink`, `OpenMemoReplies` | the AI service |
+| `OpenMemoNews` | news |
+| `OpenMemoPrompter` | teleprompter voice follow |
+| `OpenMemoNav` | Maps |
+
+**Protocol reference:** [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Known limitations
 
-- The glasses' teleprompter screen always draws a focus box on rows 3–5. OpenMemo puts the current line
-  there; it can't be removed.
+- The glasses' teleprompter screen always draws a focus box on rows 3–5. OpenMemo puts the current line there.
 - The glasses' navigation screen always shows a "determine the direction of movement…" safety notice.
 - The glasses can't delete a single notification, only clear all of them.
-- Android only allows background microphone use while OpenMemo's foreground service runs. After
-  installing an update, **open the app once** so recording and voice commands work from the glasses.
+- The dashboard news card shows 3 headlines at a time.
+- Hebrew speech through the glasses mic needs OpenAI, ElevenLabs or a Custom server (see [Speech to text](#speech-to-text)).
+- Android allows background microphone use only while OpenMemo's foreground service runs. After installing
+  an update, **open the app once**.
 - OpenMemo and the official app can't be connected to the glasses at the same time.
-
-## Roadmap
-
-More apps, a full-screen AI conversation mode, server-side speech-to-text, uploading recordings
-directly to S3 or Google Drive, and signed release builds. Ideas and pull requests are welcome.
 
 ## Contributing
 
 Issues and pull requests are welcome. Run `./gradlew testStandardDebugUnitTest` before opening a PR.
-New features that send something to the glasses should be checked on real glasses (a lens screenshot
-in the PR helps).
+Features that send something to the glasses should be checked on real glasses; a lens screenshot in the PR
+helps (see [Developer tools](#developer-tools)).
+
+Ideas on the list:
+- per-app actions for the temple button
+- a full-screen AI conversation mode
+- uploading recordings directly to S3 or Google Drive
+- signed release builds
+
+## Contact
+
+Made by **Ilia German**. Questions, ideas or want to help? Get in touch:
+
+- Email: [iliagerman@gmail.com](mailto:iliagerman@gmail.com)
+- LinkedIn: [linkedin.com/in/iliagerman](https://www.linkedin.com/in/iliagerman/)
+- Or open an [issue](../../issues).
 
 ## License
 

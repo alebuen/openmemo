@@ -5,7 +5,7 @@ build and generates the plugin list (`Plugins.all`). There is nothing to registe
 
 | Folder | In git | In which build | Examples |
 |---|---|---|---|
-| `plugins/<name>/` | yes | every build (`standard` and `personal`) | `maps`, `spotify` |
+| `plugins/<name>/` | yes | every build (`standard` and `personal`) | `maps`, `news`, `spotify` |
 | `local-plugins/<name>/` | no (git-ignored) | only `personal` (exists only when this folder has a plugin) | `guitar` |
 
 ## Plugin folder
@@ -29,6 +29,7 @@ object MyPlugin : OpenMemoPlugin {
     override fun start(app: OpenMemoApp) { /* called once at app start */ }
     override fun onNotificationPosted(sbn: StatusBarNotification) = false   // optional; true = keep off glasses
     override fun onNotificationRemoved(sbn: StatusBarNotification) = false  // optional
+    override fun onVoiceCommand(text: String) = false                       // optional; true = handled here
     @Composable override fun Screen(app: OpenMemoApp) { /* the plugin's screen */ }
 }
 ```
@@ -38,16 +39,25 @@ the UI components in `com.openmemo.glasses.ui` (`GroupCard`, `SwitchRow`, ...). 
 glasses display, set `GlassesDisplayOwner.busyWith` (AI replies then arrive as notification cards) and,
 to keep phone notifications off the glasses, `GlassesDisplayOwner.muteNotifications`.
 
+## Voice
+
+`onVoiceCommand(text)` gets what the user said after a glasses long-press, when it isn't one of the
+built-in actions (meeting recording, music). Return `true` to handle it; `false` lets it go on to the AI
+service. Built-in music actions reach plugins as fixed phrases: `next song`, `previous song`,
+`pause music`, `play music` (that's how the Spotify plugin is driven), so wording and language are
+already resolved.
+
 ## Build
 
 ```sh
-gradle assembleStandardDebug      # plugins/ only - the deployable app
-gradle assemblePersonalDebug      # plugins/ + local-plugins/
-gradle testStandardDebugUnitTest testPersonalDebugUnitTest
+./gradlew assembleStandardDebug      # plugins/ only - the deployable app
+./gradlew assemblePersonalDebug      # plugins/ + local-plugins/
+./gradlew testStandardDebugUnitTest testPersonalDebugUnitTest
 ```
 
 ## Examples
 
 - **maps**: reads Google Maps' navigation notification and drives the glasses' native navigation screen.
-- **spotify**: follows Spotify's media session; phone controls, and each new song pops up on the glasses.
+- **news**: fetches RSS feeds and fills the dashboard's news card (`0x02/0x08`, card type 6).
+- **spotify**: follows Spotify's media session; phone controls, voice commands, and each new song pops up on the glasses.
 - **guitar** (local only): mirrors the Smart Guitar web app's chords and lyrics to the glasses.
