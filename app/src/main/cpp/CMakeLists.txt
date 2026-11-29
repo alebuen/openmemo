@@ -23,3 +23,5 @@ FetchContent_MakeAvailable(whisper)
 
 add_library(openmemo_whisper SHARED whisper_jni.cpp)
 target_link_libraries(openmemo_whisper whisper log android)
+# Android 15+ devices may use 16 KB memory pages; native libraries must be aligned for them.
+target_link_options(openmemo_whisper PRIVATE "-Wl,-z,max-page-size=16384")
