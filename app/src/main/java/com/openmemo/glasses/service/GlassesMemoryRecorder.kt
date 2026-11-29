@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 enum class MemoryState(val label: String) {
@@ -76,6 +77,8 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         if (!wanted || !channel.isOpen) return
         paused = true
         transport.sendAckTracked(MemoProtocol.setLongRecording(false))
+        // The glasses hand their mic to the Bluetooth headset link only after their recording has stopped.
+        withTimeoutOrNull(3_000L) { while (glassesRecording) delay(100L) }
         Log.i(TAG, "paused for a voice command")
     }
 

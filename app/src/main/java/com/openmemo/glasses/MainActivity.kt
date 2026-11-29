@@ -27,6 +27,13 @@ class MainActivity : ComponentActivity() {
         GlassesForegroundService.start(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // After an app update the service restarts in the background, where Android refuses the
+        // microphone type; voice commands then can't use the glasses mic. Opening the app fixes it.
+        if (!GlassesForegroundService.micAllowed) GlassesForegroundService.start(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestAppPermissions()

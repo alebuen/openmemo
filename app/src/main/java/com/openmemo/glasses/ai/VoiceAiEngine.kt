@@ -85,6 +85,11 @@ class VoiceAiEngine(
             // Feed the glasses mic to the recognizer when Android lets us record in the background
             // (service started with the microphone type, i.e. the app was opened since the last update).
             val useGlassesMic = routedBtMic && GlassesForegroundService.micAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            if (routedBtMic && !GlassesForegroundService.micAllowed && fromGlassesButton) {
+                // Android only grants background mic access after the app has been opened (e.g. after an update).
+                Log.w(TAG, "no background mic permission: open the app once to use the glasses mic")
+                scope.launch { transport.showTextBriefly("Open OpenMemo on the phone once to use the glasses mic", "AI", holdMs = 4_000L) }
+            }
             val useCloud = cloudProviderReady() && (testPcm != null || GlassesForegroundService.micAllowed)
             if (!useCloud && settingsStore.settings.value.speechProvider !in setOf(SpeechProvider.PHONE, SpeechProvider.ON_DEVICE)) {
                 Log.w(TAG, "speech provider not usable now (not configured, or no background mic); using the phone recognizer")
