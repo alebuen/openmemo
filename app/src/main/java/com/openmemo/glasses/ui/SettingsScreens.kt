@@ -60,6 +60,7 @@ import com.openmemo.glasses.data.LongPressAction
 import com.openmemo.glasses.protocol.DataPackage
 import com.openmemo.glasses.protocol.MemoProtocol
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class SettingsPage(val title: String) {
@@ -178,6 +179,21 @@ private fun SecondDeviceSettings(app: OpenMemoApp) {
             "Allow a second device for audio", allowed == true, enabled = allowed != null,
             subtitle = "Pair a laptop or tablet too: it uses the glasses' speakers and mic while this phone keeps the display"
         ) { on -> scope.launch { app.transport.sendAckTracked(MemoProtocol.setSecondDeviceAllowed(on)); reload() } }
+        if (allowed == true) {
+            RowDivider()
+            // Verified: the glasses become discoverable right after second-device mode is switched on,
+            // so re-sending off -> on opens pairing mode (a button press on the glasses does not).
+            SettingRow("Pair a new device", "Makes the glasses visible for about a minute") {
+                TextButton(onClick = {
+                    scope.launch {
+                        app.transport.sendAckTracked(MemoProtocol.setSecondDeviceAllowed(false))
+                        delay(2_000L)
+                        app.transport.sendAckTracked(MemoProtocol.setSecondDeviceAllowed(true))
+                        reload()
+                    }
+                }) { Text("Start pairing", color = HudGreen) }
+            }
+        }
         devices.forEach { d ->
             RowDivider()
             SettingRow(d.name.ifBlank { d.mac }, (if (d.connected) "Connected · " else "Not connected · ") + d.mac, onClick = { forget = d }) {
@@ -186,7 +202,7 @@ private fun SecondDeviceSettings(app: OpenMemoApp) {
         }
     }
     Text(
-        "To add the second device, open its Bluetooth settings and pair MemoMind One while this phone stays connected.",
+        "To add the second device: open its Bluetooth settings, tap Start pairing here, then connect to MemoMind One when it appears. This phone stays connected.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)
     )
     forget?.let { d ->
