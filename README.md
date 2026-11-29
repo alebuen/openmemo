@@ -204,9 +204,9 @@ acknowledged, so nothing is lost when the connection drops.
 ### Recordings
 
 - **Meetings:** say "record meeting" / "stop recording" after a long-press, or use the shortcuts panel.
-- **All-day recording** (off by default): Record tab.
-- Settings → Recordings chooses the microphone (glasses or phone), Wi-Fi-only uploads and the daily summary
-  time. Recordings upload through your AI service (`recording.uploadUrl`, see the protocol).
+- **All-day recording** (off by default) and the **daily summary time**: Record tab.
+- Settings → Recordings chooses the microphone for meetings and all-day recording (glasses or phone), the part
+  length and Wi-Fi-only uploads. Recordings upload through your AI service (`recording.uploadUrl`, see the protocol).
 
 ### Teleprompter
 
@@ -229,10 +229,10 @@ The current line always sits in the glasses' fixed focus box.
 
 Settings → Glasses:
 - **Shortcuts panel:** which 3 actions it offers (Ask AI, Record meeting, media, volume, brightness).
-- **Temple long-press:** what the long-press does.
+- **Temple button:** what the long-press does (talk to the AI and voice commands, meeting recording, or next page).
 - **Display:** brightness, auto brightness, image height and distance (live preview on the lens) and
   screen-on time.
-- **Head-up wake** and **wear detection**.
+- **Wake on head-up**, **wear detection** and the dashboard **clock style**.
 
 ## Apps (plugins)
 
