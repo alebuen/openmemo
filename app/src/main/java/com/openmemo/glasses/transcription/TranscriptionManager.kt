@@ -31,7 +31,12 @@ class TranscriptionManager(
     val models: WhisperModels
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val queue = Channel<String>(Channel.UNLIMITED)
+    /** A whole recording (meetings), or one Memo Memory part appended to its day's transcript. */
+    private sealed class Job {
+        data class Recording(val id: String) : Job()
+        data class Part(val id: String, val file: File) : Job()
+    }
+    private val queue = Channel<Job>(Channel.UNLIMITED)
     private var cancelCurrent: AtomicBoolean? = null
     /** CPU threads for Whisper (debug builds can change it to measure). */
     var threads = DEFAULT_THREADS
@@ -41,14 +46,45 @@ class TranscriptionManager(
     val status: StateFlow<Map<String, String>> = _status.asStateFlow()
 
     init {
-        scope.launch { for (id in queue) runJob(id) }
+        scope.launch {
+            for (job in queue) when (job) {
+                is Job.Recording -> runJob(job.id)
+                is Job.Part -> runPartJob(job.id, job.file)
+            }
+        }
     }
 
     fun enqueue(meta: RecordingMeta) {
         if (_status.value[meta.id]?.startsWith("Transcribing") == true) return
         setStatus(meta.id, "Waiting to transcribe")
-        queue.trySend(meta.id)
+        queue.trySend(Job.Recording(meta.id))
     }
+
+    /** Transcribes one finished Memo Memory part and appends it, with its time, to the day's transcript. */
+    fun enqueuePart(meta: RecordingMeta, file: File) {
+        queue.trySend(Job.Part(meta.id, file))
+    }
+
+    private fun runPartJob(id: String, file: File) {
+        if (!file.exists()) return // uploaded and deleted meanwhile
+        val s = settingsStore.settings.value
+        val cancel = AtomicBoolean(false).also { cancelCurrent = it }
+        val started = System.currentTimeMillis()
+        runCatching {
+            if (s.transcriptionEngine == TranscriptionEngine.CLOUD) cloud(id, listOf(file), s.transcriptionCloud, s.transcriptionLanguage)
+            else phone(id, listOf(file), s.transcriptionModelId, s.transcriptionLanguage, cancel)
+        }.onSuccess { text ->
+            setStatus(id, null)
+            if (text.isNotBlank()) recordings.appendTranscript(id, partStartMs(file), text.trim())
+            Log.i(TAG, "$id ${file.name} transcribed in ${(System.currentTimeMillis() - started) / 1000}s: ${text.length} chars")
+        }.onFailure { e ->
+            Log.w(TAG, "$id ${file.name} transcription failed: ${e.message}")
+            setStatus(id, "Transcription failed: ${e.message}")
+        }
+    }
+
+    /** Memo Memory parts are named part-<epoch ms>.ogg after the moment they started. */
+    private fun partStartMs(file: File) = file.nameWithoutExtension.substringAfter("part-").toLongOrNull() ?: file.lastModified()
 
     fun cancel(recordingId: String) {
         cancelCurrent?.set(true)

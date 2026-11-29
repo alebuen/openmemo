@@ -143,6 +143,14 @@ A second RFCOMM socket, UUID `00002024-0000-1000-8000-00805F9B34FB`, carries the
 - Opus TOC `0xB8`: CELT, 16 kHz, mono, 20 ms frames (decodes cleanly with ffmpeg / Android).
 - Audio arrives in batches, not live; the rest comes right after `0x32 [0]`. The glasses only record while worn.
 
+## Stored recordings (service `0x0E`, channel `0x2026`)
+
+Recordings the glasses kept in their own memory (Memo Memory while the phone was away, calls). Verified:
+`0E/30` (glasses → phone, every ~6 s) announces a file [type, start, end, size, offset, ?];
+`0E/31 [Int8 1, Int8 1]` starts the transfer on RFCOMM `00002026-…`; `0E/32 [0]` ends it and frees the
+space. Packets: `52 32`, u16 BE body length, byte 6 frame count, bytes 7..10 Unix seconds (BE), frames of
+`[u16 LE length][Opus]`. Details in [OFFLINE_AND_CALLS.md](OFFLINE_AND_CALLS.md).
+
 ## Tools
 
 - `GlassesScreenshotManager` grabs exactly what the lens shows. In debug builds:

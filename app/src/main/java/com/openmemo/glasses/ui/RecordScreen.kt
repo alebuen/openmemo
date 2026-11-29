@@ -91,7 +91,7 @@ private fun MeetingsSection(app: OpenMemoApp) {
             }
         }
     }
-    val meetings = all.filter { it.kind == RecordingKind.MEETING && it.id != meeting?.id }
+    val meetings = all.filter { (it.kind == RecordingKind.MEETING || it.kind == RecordingKind.CALL) && it.id != meeting?.id }
     if (meetings.isNotEmpty()) {
         SectionLabel("Recent")
         GroupCard { meetings.forEachIndexed { i, m -> if (i > 0) RowDivider(); RecordingRow(app, m) } }

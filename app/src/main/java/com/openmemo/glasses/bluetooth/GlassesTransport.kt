@@ -78,6 +78,13 @@ sealed class GlassesEvent {
     data class MemoMemoryRequest(val on: Boolean) : GlassesEvent()
     /** 0x01/0x2D: wear sensor, the glasses were put on or taken off. */
     data class WearState(val worn: Boolean) : GlassesEvent()
+    /**
+     * 0x0E/0x30: the glasses hold a stored recording (repeated every ~6 s until downloaded).
+     * [type] 1 = phone call, 2 = Memo Memory; times are Unix seconds.
+     */
+    data class StoredRecordingReady(val type: Int, val startS: Long, val endS: Long, val sizeBytes: Long) : GlassesEvent()
+    /** 0x0E/0x32: a stored-recording download ended; [status] 0 = complete (the glasses then free it). */
+    data class StoredRecordingDone(val status: Int) : GlassesEvent()
     data class IncomingPackage(val pkg: DataPackage) : GlassesEvent()
 }
 
@@ -573,6 +580,18 @@ class GlassesTransport(
                         val id = pkg.bodyFields.firstOrNull()?.asUint8() ?: 0
                         _events.tryEmit(GlassesEvent.ShortcutPressed(id))
                     }
+                }
+            }
+            MemoProtocol.SVC_STORAGE -> {
+                val f = pkg.bodyFields
+                when (pkg.commandId) {
+                    0x30 -> if (f.size >= 4) _events.tryEmit(
+                        GlassesEvent.StoredRecordingReady(
+                            f[0].asUint8(), f[1].asInt32Be().toLong() and 0xFFFFFFFFL,
+                            f[2].asInt32Be().toLong() and 0xFFFFFFFFL, f[3].asInt32Be().toLong() and 0xFFFFFFFFL
+                        )
+                    )
+                    0x32 -> _events.tryEmit(GlassesEvent.StoredRecordingDone(f.firstOrNull()?.asUint8() ?: -1))
                 }
             }
             MemoProtocol.SVC_TELEPROMPTER -> {

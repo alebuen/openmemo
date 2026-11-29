@@ -6,6 +6,7 @@ import com.openmemo.glasses.bluetooth.ConnectionState
 import com.openmemo.glasses.bluetooth.GlassesEvent
 import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.bluetooth.RecordChannel
+import com.openmemo.glasses.bluetooth.RecordPacketParser
 import com.openmemo.glasses.protocol.MemoProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,7 @@ enum class MemoryState(val label: String) {
  */
 class GlassesMemoryRecorder(context: Context, private val transport: GlassesTransport) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val channel = RecordChannel(context)
+    private val channel = RecordChannel(context, RecordChannel.LIVE_AUDIO)
     private val lock = Any()
     private var writer: OggOpusWriter? = null
     private var channelJob: Job? = null
@@ -153,7 +154,8 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         val address = transport.status.value.deviceAddress
         channelJob = scope.launch {
             while (wanted && transport.status.value.state == ConnectionState.CONNECTED) {
-                channel.run(address, onConnected = { scope.launch { enableRecording() } }) { frame -> onFrame(frame) }
+                val parser = RecordPacketParser()
+                channel.run(address, onConnected = { scope.launch { enableRecording() } }) { bytes, n -> parser.feed(bytes, n).forEach(::onFrame) }
                 glassesRecording = false
                 updateState()
                 if (wanted) delay(5_000L) // channel dropped while recording: retry

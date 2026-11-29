@@ -40,8 +40,10 @@ class AssistantController(
         recordings.onPartFinished = { meta, file, part, last, durationMs ->
             val s = settingsStore.settings.value
             if (s.uploadRecordings) uploads.enqueue(meta, file, part, last, durationMs)
-            // A finished meeting is transcribed right away (all-day audio only on request).
-            if (last && s.autoTranscribe && s.transcriptionEngine != com.openmemo.glasses.data.TranscriptionEngine.OFF) transcriptions.enqueue(meta)
+            val transcribe = s.autoTranscribe && s.transcriptionEngine != com.openmemo.glasses.data.TranscriptionEngine.OFF
+            // A finished meeting is transcribed right away; Memo Memory part by part, into the day's notes.
+            if (transcribe && last) transcriptions.enqueue(meta)
+            if (transcribe && meta.kind == RecordingKind.ALL_DAY) transcriptions.enqueuePart(meta, file)
         }
         scope.launch {
             client.status.collect { if (it.state == AiLinkState.ONLINE) uploads.kick() }

@@ -10,6 +10,7 @@ import org.json.JSONObject
 object MemoProtocol {
 
     // Service IDs
+    const val SVC_STORAGE = 0x0E // stored recordings and calls (docs/OFFLINE_AND_CALLS.md)
     const val SVC_SYSTEM = 0x01
     const val SVC_DASHBOARD = 0x02
     const val SVC_TRANSLATE = 0x03
@@ -42,6 +43,13 @@ object MemoProtocol {
 
     /** Enables the long-recording heartbeat notification (0x01 / 0x7B, Int8 1), sent before recording. **ACK verified** */
     fun longRecordingHeartbeat() = DataPackage(SVC_SYSTEM, 0x7B, listOf(TlvField.int8(1)))
+
+    /**
+     * Start downloading the stored recording the glasses announced with 0x0E/0x30 (0x0E/0x31 [Int8 1, Int8 1]).
+     * The audio arrives on RecordChannel.STORED_RECORDINGS; 0x0E/0x32 [0] ends it and frees the glasses' space.
+     * **verified** (docs/OFFLINE_AND_CALLS.md).
+     */
+    fun startStoredRecordingDownload() = DataPackage(SVC_STORAGE, 0x31, listOf(TlvField.int8(1), TlvField.int8(1)))
 
     /** Reply to the glasses' Memo Memory switch request (0x01/0x44): 0x01 / 0x45 Int8, 0 = done, 1 = failed. */
     fun memoMemoryResult(ok: Boolean) = DataPackage(SVC_SYSTEM, 0x45, listOf(TlvField.int8(if (ok) 0 else 1)))

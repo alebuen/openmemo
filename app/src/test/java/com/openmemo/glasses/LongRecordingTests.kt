@@ -1,6 +1,7 @@
 package com.openmemo.glasses
 
 import com.openmemo.glasses.bluetooth.RecordPacketParser
+import com.openmemo.glasses.bluetooth.StoredPacketParser
 import com.openmemo.glasses.service.OggOpusWriter
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -72,5 +73,27 @@ class LongRecordingTests {
         assertEquals(312L + 120 * 960, lastGranule)
         assertEquals(4, lastFlags) // end of stream
         file.delete()
+    }
+
+    /** A stored-recordings packet as captured from the glasses: 52 32, BE body length, count at 6, BE time at 7..10, LE frame lengths. */
+    private fun storedPacket(timeS: Long, frames: List<ByteArray>): ByteArray {
+        val body = frames.flatMap { f -> listOf((f.size and 0xFF).toByte(), (f.size shr 8).toByte()) + f.toList() }.toByteArray()
+        val t = (0 until 4).map { ((timeS shr (8 * (3 - it))) and 0xFF).toByte() }
+        return byteArrayOf(0x52, 0x32, (body.size shr 8).toByte(), body.size.toByte(), 0, 0, frames.size.toByte()) + t + byteArrayOf(0) + body
+    }
+
+    @Test
+    fun storedParserReadsLittleEndianFramesAndTimestamp() {
+        val f1 = ByteArray(40) { (0xB8 + it).toByte() }
+        val f2 = ByteArray(40) { (0x10 + it).toByte() }
+        val legacy = ByteArray(9) + ByteArray(40) { 7 }
+        val stream = storedPacket(0x6B0A80FD, listOf(f1, f2)) + storedPacket(0x6B0A8113, listOf(legacy))
+        val parser = StoredPacketParser()
+        val frames = listOf(stream.copyOfRange(0, 50), stream.copyOfRange(50, stream.size)).flatMap { parser.feed(it) }
+        assertEquals(3, frames.size)
+        assertArrayEquals(f1, frames[0])
+        assertArrayEquals(f2, frames[1])
+        assertArrayEquals(ByteArray(40) { 7 }, frames[2]) // 9-byte prefix stripped
+        assertEquals(0x6B0A8113L, parser.lastTimestampS)
     }
 }

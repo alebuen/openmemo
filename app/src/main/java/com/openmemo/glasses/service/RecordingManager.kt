@@ -24,7 +24,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class RecordingKind(val wire: String) { MEETING("meeting"), ALL_DAY("all_day") }
+enum class RecordingKind(val wire: String) { MEETING("meeting"), ALL_DAY("all_day"), CALL("call") }
 
 /** Persisted metadata of one recording (a meeting, or one day of all-day audio). */
 data class RecordingMeta(
@@ -63,6 +63,9 @@ class RecordingManager(
     /** All-day audio from the glasses' own microphone ("Memo Memory"), when that's the all-day source. */
     private val glassesMemory = GlassesMemoryRecorder(context, transport)
     val memoryState: StateFlow<MemoryState> get() = glassesMemory.state
+    /** Collects what the glasses stored in their own memory and frees their space. */
+    @Suppress("unused")
+    private val storedDownloader = StoredRecordingsDownloader(context, transport, this)
     /** Called for every finished part (upload it). */
     var onPartFinished: ((meta: RecordingMeta, file: File, part: Int, lastPart: Boolean, partDurationMs: Long) -> Unit)? = null
 
@@ -129,6 +132,37 @@ class RecordingManager(
         updateMeta(recordingId) { it.copy(summary = summary) }
 
     /** Saves the transcript in the recording's metadata and as transcript.txt next to the audio. */
+    /**
+     * Files a recording downloaded from the glasses' memory: Memo Memory audio ([storedType] 2) joins the
+     * day it was recorded on, a phone call ([storedType] 1) becomes its own recording. Then it's uploaded
+     * and transcribed like any finished part.
+     */
+    @Synchronized
+    fun importPart(storedType: Int, startedAtMs: Long, file: File, durationMs: Long) {
+        val day = Date(startedAtMs)
+        val call = storedType == 1
+        val id = if (call) "call-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(day)
+        else "allday-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(day)
+        if (metaOf(id) == null) {
+            val title = if (call) "Call " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(day)
+            else SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(day)
+            saveMeta(RecordingMeta(id, if (call) RecordingKind.CALL else RecordingKind.ALL_DAY, title, startedAtMs))
+        }
+        val target = File(File(rootDir, id).apply { mkdirs() }, "part-$startedAtMs.ogg")
+        check(file.renameTo(target)) { "could not move ${file.name} into $id" }
+        val meta = updateMeta(id) { it.copy(partCount = it.partCount + 1, durationMs = it.durationMs + durationMs, finished = call) }
+        Log.i(TAG, "imported ${durationMs / 1000}s from the glasses into $id")
+        onPartFinished?.invoke(meta, target, meta.partCount, call, durationMs)
+    }
+
+    /** Appends "[HH:mm] text" to a day's transcript (Memo Memory notes, part by part). */
+    @Synchronized
+    fun appendTranscript(recordingId: String, startedAtMs: Long, text: String) {
+        val line = "[" + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(startedAtMs)) + "] " + text
+        val current = metaOf(recordingId)?.transcript.orEmpty()
+        attachTranscript(recordingId, if (current.isBlank()) line else current + "\n\n" + line)
+    }
+
     fun attachTranscript(recordingId: String, transcript: String) {
         File(File(rootDir, recordingId), "transcript.txt").writeText(transcript)
         updateMeta(recordingId) { it.copy(transcript = transcript) }
