@@ -88,7 +88,7 @@ class VoiceAiEngine(
             if (routedBtMic && !GlassesForegroundService.micAllowed && fromGlassesButton) {
                 // Android only grants background mic access after the app has been opened (e.g. after an update).
                 Log.w(TAG, "no background mic permission: open the app once to use the glasses mic")
-                scope.launch { transport.showTextBriefly("Open OpenMemo on the phone once to use the glasses mic", "AI", holdMs = 4_000L) }
+                scope.launch { showMessage("Open OpenMemo on the phone once to use the glasses mic", fromGlassesButton, holdMs = 4_000L) }
             }
             val useCloud = cloudProviderReady() && (testPcm != null || GlassesForegroundService.micAllowed)
             if (!useCloud && settingsStore.settings.value.speechProvider !in setOf(SpeechProvider.PHONE, SpeechProvider.ON_DEVICE)) {
@@ -106,13 +106,30 @@ class VoiceAiEngine(
         endTurn()
     }
 
+    /**
+     * A temple long-press already opens the glasses' own Voice AI view: write into it (0x0C/0x26 prompt,
+     * 0x27 answer, 0x28 close) instead of opening the live-text view, which belongs to the glasses'
+     * translation app and shows "Raise head: bilingual/translation".
+     */
+    @Volatile private var voiceViewTurn = 0
+
     private suspend fun showListening(fromGlassesButton: Boolean, header: String, hint: String?) {
         if (fromGlassesButton) {
-            // Close MemoMind's own assistant UI so it doesn't time out with its own error message.
-            transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = true, timeoutMs = 800L)
-            delay(600L)
+            voiceViewTurn++
+            transport.sendAckTracked(MemoProtocol.voiceAiShowPrompt(hint ?: "Listening…", voiceViewTurn), waitAck = false)
+        } else {
+            transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
         }
-        transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
+    }
+
+    /** Shows [message] briefly, then closes: in the Voice AI view after a long-press, else in live text. */
+    private suspend fun showMessage(message: String, fromGlassesButton: Boolean, holdMs: Long = 3_000L) {
+        if (!fromGlassesButton) return transport.showTextBriefly(message, "AI", holdMs)
+        transport.ensureGlyphsForText(message)
+        val shaped = HebrewGlyphEngine.shapeForGlasses(message, settingsStore.settings.value.visualRtlOrder)
+        transport.sendAckTracked(MemoProtocol.voiceAiShowAnswer(shaped, isFinal = true, messageId = voiceViewTurn), waitAck = false)
+        delay(holdMs)
+        transport.closeTextDisplay()
     }
 
     private fun listen(
@@ -252,7 +269,7 @@ class VoiceAiEngine(
                     _state.value = VoiceAiState(partialTranscript = text)
                     endTurn()
                     if (text.isNotEmpty()) onTranscript(text)
-                    else if (fromGlassesButton) scope.launch { transport.showTextBriefly("Didn't catch that - try again", "AI") }
+                    else if (fromGlassesButton) scope.launch { showMessage("Didn't catch that - try again", fromGlassesButton = true) }
                 }
             }
         }
@@ -263,7 +280,7 @@ class VoiceAiEngine(
         _state.value = VoiceAiState(partialTranscript = text)
         endTurn()
         if (text.isNotEmpty()) onTranscript(text)
-        else if (fromGlassesButton) scope.launch { transport.showTextBriefly("Didn't catch that - try again", "AI") }
+        else if (fromGlassesButton) scope.launch { showMessage("Didn't catch that - try again", fromGlassesButton = true) }
     }
 
     private fun closeFeed() {
@@ -301,13 +318,13 @@ class VoiceAiEngine(
     private suspend fun showPartial(partial: String) {
         transport.ensureGlyphsForText(partial)
         val shaped = HebrewGlyphEngine.shapeForGlasses(partial, settingsStore.settings.value.visualRtlOrder)
-        transport.sendAckTracked(MemoProtocol.sendLiveTextLines(listOf(shaped)), waitAck = false)
+        transport.sendAckTracked(MemoProtocol.voiceAiShowPrompt(shaped, voiceViewTurn), waitAck = false)
     }
 
     private fun fail(message: String, showOnGlasses: Boolean) {
         _state.value = VoiceAiState(phase = VoiceAiPhase.ERROR, lastError = message)
         endTurn()
-        if (showOnGlasses) scope.launch { transport.showTextBriefly(message, "AI") }
+        if (showOnGlasses) scope.launch { showMessage(message, fromGlassesButton = true) }
     }
 
     /** Releases the recognizer and mic, then runs the turn-end callback once. Main thread. */

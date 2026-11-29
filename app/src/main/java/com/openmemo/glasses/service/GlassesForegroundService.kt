@@ -80,6 +80,17 @@ class GlassesForegroundService : Service() {
                 ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
                 ACTION_DEBUG_LONG_PRESS -> if (isDebuggable()) handleGlassesLongPress(app)
                 // Recognizes a 16 kHz mono 16-bit WAV through the same audio-feed path (no speaking needed).
+                "com.openmemo.glasses.DEBUG_VOICE_VIEW" -> if (isDebuggable()) {
+                    // --es op open|prompt|answer|close [--es text T]: the glasses' own Voice AI view (0x0C)
+                    val t = intent.getStringExtra("text").orEmpty()
+                    val pkg = when (intent.getStringExtra("op")) {
+                        "open" -> MemoProtocol.voiceAiOpen()
+                        "prompt" -> MemoProtocol.voiceAiShowPrompt(t, 7)
+                        "answer" -> MemoProtocol.voiceAiShowAnswer(t, isFinal = true, messageId = 7)
+                        else -> MemoProtocol.voiceAiClose()
+                    }
+                    (application as OpenMemoApp).transport.sendNoWait(pkg)
+                }
                 "com.openmemo.glasses.DEBUG_MEMORY" -> if (isDebuggable()) {
                     // --ez on true|false: Memo Memory (all-day recording), as the glasses' own switch does
                     (application as OpenMemoApp).recordings.setAllDayEnabled(intent.getBooleanExtra("on", false))
@@ -88,6 +99,7 @@ class GlassesForegroundService : Service() {
                     // --ei svc N --ei cmd N [--ei int8 N] [--es str S]: send any frame; replies show in OpenMemoProto.
                     val fields = listOfNotNull(
                         intent.takeIf { it.hasExtra("int8") }?.let { com.openmemo.glasses.protocol.TlvField.int8(it.getIntExtra("int8", 0)) },
+                        *(intent.getIntArrayExtra("int8s")?.map { com.openmemo.glasses.protocol.TlvField.int8(it) }?.toTypedArray() ?: emptyArray()),
                         intent.getStringExtra("str")?.let { com.openmemo.glasses.protocol.TlvField.string(it) }
                     )
                     val pkg = com.openmemo.glasses.protocol.DataPackage(intent.getIntExtra("svc", 0), intent.getIntExtra("cmd", 0), fields)
@@ -146,6 +158,7 @@ class GlassesForegroundService : Service() {
                 addAction("com.openmemo.glasses.DEBUG_DASHBOARD")
                 addAction("com.openmemo.glasses.DEBUG_RAW")
                 addAction("com.openmemo.glasses.DEBUG_MEMORY")
+                addAction("com.openmemo.glasses.DEBUG_VOICE_VIEW")
                 addAction("com.openmemo.glasses.DEBUG_TRANSCRIBE")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)
