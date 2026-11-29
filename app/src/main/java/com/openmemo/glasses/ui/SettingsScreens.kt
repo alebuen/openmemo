@@ -562,7 +562,7 @@ private fun RecordingSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Unit) 
             app.settingsStore.update { it.copy(meetingUseGlassesMic = v) }
         }
         RowDivider()
-        ChoiceRow("All-day microphone", listOf(false, true), s.allDayUseGlassesMic, label = { if (it) "Glasses mic" else "Phone mic" }) { v ->
+        ChoiceRow("Memo Memory microphone", listOf(false, true), s.allDayUseGlassesMic, label = { if (it) "Glasses (built-in)" else "Phone mic" }) { v ->
             app.settingsStore.update { it.copy(allDayUseGlassesMic = v) }
         }
         RowDivider()

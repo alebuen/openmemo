@@ -72,6 +72,12 @@ sealed class GlassesEvent {
     data class KwsTriggered(val rawPackage: DataPackage) : GlassesEvent()
     data class ShortcutPressed(val shortcutId: Int) : GlassesEvent()
     data class TeleprompterPageTurn(val delta: Int) : GlassesEvent()
+    /** 0x01/0x3C: the glasses' long recording ("Memo Memory") is actually running or not. */
+    data class LongRecordingStatus(val on: Boolean) : GlassesEvent()
+    /** 0x01/0x44: the user switched Memo Memory on or off on the glasses; answer with MemoProtocol.memoMemoryResult. */
+    data class MemoMemoryRequest(val on: Boolean) : GlassesEvent()
+    /** 0x01/0x2D: wear sensor, the glasses were put on or taken off. */
+    data class WearState(val worn: Boolean) : GlassesEvent()
     data class IncomingPackage(val pkg: DataPackage) : GlassesEvent()
 }
 
@@ -540,6 +546,9 @@ class GlassesTransport(
                             }
                         }
                     }
+                    0x2D -> _events.tryEmit(GlassesEvent.WearState((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
+                    0x3C -> _events.tryEmit(GlassesEvent.LongRecordingStatus((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
+                    0x44 -> _events.tryEmit(GlassesEvent.MemoMemoryRequest((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
                     // Shortcut picked on the glasses shortcuts panel (0x01 / 0x34, id = GlassesShortcut)
                     0x34 -> {
                         val id = pkg.bodyFields.firstOrNull()?.asUint8() ?: 0

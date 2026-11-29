@@ -127,8 +127,8 @@ class UploadQueue(
                 .put("idempotencyKey", p.key)
                 .put("kind", p.kind)
                 .put("recordingId", p.recordingId)
-                .put("fileName", "${p.recordingId}_part%03d.m4a".format(p.part))
-                .put("contentType", "audio/mp4")
+                .put("fileName", "${p.recordingId}_part%03d.${audio.extension}".format(p.part))
+                .put("contentType", RecordingManager.audioMimeType(audio))
                 .put("sizeBytes", audio.length())
                 .put("startedAt", Instant.ofEpochMilli(p.startedAtMs).toString())
                 .put("durationMs", p.durationMs)
@@ -147,7 +147,7 @@ class UploadQueue(
 
     private fun put(slot: JSONObject, audio: File) {
         val headers = slot.optJSONObject("headers") ?: JSONObject()
-        val contentType = headers.optString("Content-Type", "audio/mp4")
+        val contentType = headers.optString("Content-Type", RecordingManager.audioMimeType(audio))
         val builder = Request.Builder()
             .url(slot.getString("uploadUrl"))
             .method(slot.optString("method", "PUT"), audio.asRequestBody(contentType.toMediaType()))

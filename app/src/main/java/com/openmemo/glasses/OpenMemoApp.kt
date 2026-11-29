@@ -62,7 +62,7 @@ class OpenMemoApp : Application() {
         voiceAi = VoiceAiEngine(this, settingsStore, transport, secretStore)
         aiClient = AiServiceClient(this, settingsStore, secretStore)
         aiInbox = AiInbox(this)
-        recordings = RecordingManager(this, settingsStore)
+        recordings = RecordingManager(this, settingsStore, transport)
         uploads = UploadQueue(this, settingsStore, aiClient, recordings)
         commandClassifier = com.openmemo.glasses.ai.GemmaCommandClassifier(this)
         transcriptions = com.openmemo.glasses.transcription.TranscriptionManager(

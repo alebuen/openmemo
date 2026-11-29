@@ -103,16 +103,19 @@ private fun AllDaySection(app: OpenMemoApp) {
     val settings by app.settingsStore.settings.collectAsState()
     val all by app.recordings.recordings.collectAsState()
     val context = LocalContext.current
+    val memoryState by app.recordings.memoryState.collectAsState()
+    val usesGlasses = settings.allDayEnabled && settings.allDayUseGlassesMic
     GroupCard {
         SwitchRow(
-            "All-day recording", settings.allDayEnabled,
-            subtitle = "Records continuously in the background; summarized every evening"
+            "Memo Memory (all-day recording)", settings.allDayEnabled,
+            subtitle = if (usesGlasses) memoryState.label
+            else "Records while you wear the glasses; summarized every evening. Also switchable from the glasses."
         ) { app.recordings.setAllDayEnabled(it) }
         RowDivider()
         ChoiceRow(
             "Microphone", listOf(false, true), settings.allDayUseGlassesMic,
-            label = { if (it) "Glasses mic" else "Phone mic" },
-            subtitle = "Glasses mic drains the glasses battery",
+            label = { if (it) "Glasses (built-in)" else "Phone mic" },
+            subtitle = "Glasses: their own recording, only while worn",
             enabled = settings.allDayEnabled
         ) { v -> app.settingsStore.update { it.copy(allDayUseGlassesMic = v) } }
         RowDivider()

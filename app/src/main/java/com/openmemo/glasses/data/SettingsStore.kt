@@ -172,7 +172,8 @@ data class AppSettings(
 
     // Recordings (meetings + all-day), uploaded to the user's storage via the AI service
     val allDayEnabled: Boolean = false,
-    val allDayUseGlassesMic: Boolean = false,
+    /** true = the glasses' own recording ("Memo Memory", Ogg Opus over the audio channel); false = phone mic. */
+    val allDayUseGlassesMic: Boolean = true,
     val meetingUseGlassesMic: Boolean = true,
     val dailySummaryTime: String = "21:00",
     val uploadWifiOnly: Boolean = true,
@@ -308,7 +309,7 @@ class SettingsStore(context: Context) {
             aiWorkingChime = prefs.getBoolean("ai_working_chime_v1", d.aiWorkingChime),
             aiAllowProactive = prefs.getBoolean("ai_allow_proactive_v1", d.aiAllowProactive),
             allDayEnabled = prefs.getBoolean("allday_enabled_v2", d.allDayEnabled),
-            allDayUseGlassesMic = prefs.getBoolean("allday_glasses_mic_v1", d.allDayUseGlassesMic),
+            allDayUseGlassesMic = prefs.getBoolean("allday_glasses_builtin_v2", d.allDayUseGlassesMic),
             meetingUseGlassesMic = prefs.getBoolean("meeting_glasses_mic_v1", d.meetingUseGlassesMic),
             dailySummaryTime = prefs.getString("daily_summary_time_v1", d.dailySummaryTime) ?: d.dailySummaryTime,
             uploadWifiOnly = prefs.getBoolean("upload_wifi_only_v1", d.uploadWifiOnly),
@@ -383,7 +384,7 @@ class SettingsStore(context: Context) {
             putBoolean("ai_working_chime_v1", s.aiWorkingChime)
             putBoolean("ai_allow_proactive_v1", s.aiAllowProactive)
             putBoolean("allday_enabled_v2", s.allDayEnabled)
-            putBoolean("allday_glasses_mic_v1", s.allDayUseGlassesMic)
+            putBoolean("allday_glasses_builtin_v2", s.allDayUseGlassesMic)
             putBoolean("meeting_glasses_mic_v1", s.meetingUseGlassesMic)
             putString("daily_summary_time_v1", s.dailySummaryTime)
             putBoolean("upload_wifi_only_v1", s.uploadWifiOnly)

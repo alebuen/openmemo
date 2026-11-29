@@ -61,6 +61,10 @@ Most commands are acknowledged with a reply on the same service/command/eventId 
 | `0x0E` | Int8 1..10 | Screen brightness |
 | `0x0F` | Int8 0/1 | Auto brightness |
 | `0x10` | Int8 0/1 | Wear detection |
+| `0x2D` | Int8 0/1 + Bytes (glasses → phone) | Glasses put on (1) / taken off (0) |
+| `0x32` | Int8 0/1 | Long recording ("Memo Memory") on/off **verified**; open the audio channel first |
+| `0x3C` | Int8 0/1 (glasses → phone) | Long recording actually running **verified** |
+| `0x44` / `0x45` | Int (glasses → phone) / Int8 | Memo Memory switched on the glasses / reply 0 = done |
 | `0x11` | JSON meta + Bytes per glyph | Upload 1-bpp font glyphs (how OpenMemo adds Hebrew) **verified** |
 | `0x16` | Int8 5..20 | Seconds the screen stays on |
 | `0x28` | – | Query device status (reply JSON: battery, brightness, screenHeight, ...) |
@@ -68,7 +72,7 @@ Most commands are acknowledged with a reply on the same service/command/eventId 
 | `0x34` | Int (glasses → phone) | A shortcuts-panel slot was picked; value = shortcut id |
 | `0x37` | JSON `[left,middle,right]` | Shortcuts panel slots (shortcut ids) **verified (ACK)** |
 | `0x65` / `0x66` | – / chunks | Request a screenshot of the lens framebuffer / LZ4 banded reply **verified** |
-| `0x7B` | – | Heartbeat |
+| `0x7B` | – / Int8 1 | Heartbeat; with Int8 1 enables the long-recording heartbeat **ACK verified** |
 
 Shortcut ids: 0 Ask AI, 1 Recorder, 2 Teleprompter, 3 Translate, 4 Play/pause, 5 Previous, 6 Next,
 7 Volume up, 8 Volume down, 9 Mute, 12 Brightness up, 13 Brightness down, 20 Pomodoro.
@@ -127,6 +131,17 @@ entry dated 1970. Clear everything with `0x02 / 0x08` (slot 2, `[]`).
 ### Voice AI (`0x0C`)
 
 `0x20` (glasses → phone): temple long-press. `0x21` open, `0x26` show prompt, `0x27` show answer, `0x28` close.
+
+## Audio channel (long recording)
+
+A second RFCOMM socket, UUID `00002024-0000-1000-8000-00805F9B34FB`, carries the glasses' own recording
+(`bluetooth/RecordChannel.kt`, details in [LONG_RECORDING.md](LONG_RECORDING.md)). **Verified on MemoMind One:**
+
+- Open this socket **before** `0x01/0x7B [1]` and `0x01/0x32 [1]`; otherwise the glasses ACK but don't record.
+- Packets: `0x52`, type (`0x91` = long recording, `0x01` = keep-alive every 10 s), 12-byte header with the
+  frame count at byte 6, then up to 8 frames of 49 bytes: a 9-byte prefix (byte 4 = 40) and 40 bytes of Opus.
+- Opus TOC `0xB8`: CELT, 16 kHz, mono, 20 ms frames (decodes cleanly with ffmpeg / Android).
+- Audio arrives in batches, not live; the rest comes right after `0x32 [0]`. The glasses only record while worn.
 
 ## Tools
 

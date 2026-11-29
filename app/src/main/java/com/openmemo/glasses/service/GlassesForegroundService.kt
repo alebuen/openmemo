@@ -80,6 +80,10 @@ class GlassesForegroundService : Service() {
                 ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
                 ACTION_DEBUG_LONG_PRESS -> if (isDebuggable()) handleGlassesLongPress(app)
                 // Recognizes a 16 kHz mono 16-bit WAV through the same audio-feed path (no speaking needed).
+                "com.openmemo.glasses.DEBUG_MEMORY" -> if (isDebuggable()) {
+                    // --ez on true|false: Memo Memory (all-day recording), as the glasses' own switch does
+                    (application as OpenMemoApp).recordings.setAllDayEnabled(intent.getBooleanExtra("on", false))
+                }
                 "com.openmemo.glasses.DEBUG_RAW" -> if (isDebuggable()) {
                     // --ei svc N --ei cmd N [--ei int8 N] [--es str S]: send any frame; replies show in OpenMemoProto.
                     val fields = listOfNotNull(
@@ -141,6 +145,7 @@ class GlassesForegroundService : Service() {
                 addAction("com.openmemo.glasses.DEBUG_CLASSIFY")
                 addAction("com.openmemo.glasses.DEBUG_DASHBOARD")
                 addAction("com.openmemo.glasses.DEBUG_RAW")
+                addAction("com.openmemo.glasses.DEBUG_MEMORY")
                 addAction("com.openmemo.glasses.DEBUG_TRANSCRIBE")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)
@@ -186,6 +191,12 @@ class GlassesForegroundService : Service() {
                         handleGlassesLongPress(app)
                     }
                     is GlassesEvent.ShortcutPressed -> handleShortcut(app, event.shortcutId)
+                    is GlassesEvent.MemoMemoryRequest -> {
+                        // Memo Memory switched on the glasses: run our all-day recording instead of the official cloud one.
+                        Log.i("OpenMemoMemory", "glasses asked for Memo Memory ${if (event.on) "on" else "off"}")
+                        app.recordings.setAllDayEnabled(event.on)
+                        app.transport.sendNoWait(MemoProtocol.memoMemoryResult(ok = true))
+                    }
                     else -> Unit
                 }
             }

@@ -1,0 +1,76 @@
+package com.openmemo.glasses
+
+import com.openmemo.glasses.bluetooth.RecordPacketParser
+import com.openmemo.glasses.service.OggOpusWriter
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class LongRecordingTests {
+
+    /** A packet as the glasses send it: 0x52, type, header, [count] legacy frames (9-byte prefix + 40 B Opus). */
+    private fun packet(type: Int, count: Int, seed: Int): ByteArray {
+        val header = byteArrayOf(0x52, type.toByte(), 0, 0, 9, -1, count.toByte(), 0x94.toByte(), 0x45, 0x0C, 0x6B, -1)
+        val frames = (0 until count).flatMap { f ->
+            listOf<Byte>(0, 0, 0, 0, 40, 0x14, 0xC8.toByte(), 0xBA.toByte(), 0) + List(40) { i -> (seed + f + i).toByte() }
+        }
+        return header + frames.toByteArray()
+    }
+
+    @Test
+    fun parserReassemblesPacketsSplitAcrossReads() {
+        val stream = packet(0x01, 0, 0) + packet(0x91, 8, 1) + packet(0x91, 8, 50)
+        val parser = RecordPacketParser()
+        val frames = listOf(stream.copyOfRange(0, 30), stream.copyOfRange(30, 500), stream.copyOfRange(500, stream.size))
+            .flatMap { parser.feed(it) }
+        assertEquals(16, frames.size)
+        assertArrayEquals(ByteArray(40) { i -> (1 + i).toByte() }, frames[0])
+        assertArrayEquals(ByteArray(40) { i -> (50 + 7 + i).toByte() }, frames[15])
+    }
+
+    @Test
+    fun parserSkipsGarbageAndOtherStreamTypes() {
+        val stream = byteArrayOf(1, 2, 3) + packet(0x90, 2, 9) + packet(0x91, 1, 7)
+        val frames = RecordPacketParser().feed(stream)
+        assertEquals(1, frames.size)
+        assertArrayEquals(ByteArray(40) { i -> (7 + i).toByte() }, frames[0])
+    }
+
+    @Test
+    fun oggWriterProducesValidPages() {
+        val file = File.createTempFile("memo", ".ogg")
+        val writer = OggOpusWriter(file)
+        repeat(120) { n -> writer.write(ByteArray(40) { (0xB8 + n).toByte() }) }
+        writer.close()
+        val bytes = file.readBytes()
+        var pos = 0
+        var pages = 0
+        var packets = 0
+        var lastGranule = 0L
+        var lastFlags = 0
+        while (pos < bytes.size) {
+            assertEquals("OggS", String(bytes, pos, 4))
+            val segs = bytes[pos + 26].toInt() and 0xFF
+            val lacing = (0 until segs).map { bytes[pos + 27 + it].toInt() and 0xFF }
+            val size = 27 + segs + lacing.sum()
+            val page = bytes.copyOfRange(pos, pos + size)
+            val stored = ByteBuffer.wrap(page, 22, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            ByteBuffer.wrap(page, 22, 4).putInt(0)
+            assertEquals("CRC of page $pages", stored, OggOpusWriter.crc(page))
+            lastGranule = ByteBuffer.wrap(bytes, pos + 6, 8).order(ByteOrder.LITTLE_ENDIAN).long
+            lastFlags = bytes[pos + 5].toInt()
+            if (pages >= 2) packets += lacing.count { it < 255 }
+            pages++
+            pos += size
+        }
+        assertTrue(String(bytes, 28, 8) == "OpusHead")
+        assertEquals(120, packets)
+        assertEquals(312L + 120 * 960, lastGranule)
+        assertEquals(4, lastFlags) // end of stream
+        file.delete()
+    }
+}

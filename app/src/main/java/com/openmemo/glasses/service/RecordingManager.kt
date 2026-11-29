@@ -5,6 +5,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
 import com.openmemo.glasses.bluetooth.BluetoothMicRouter
+import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,8 +57,12 @@ data class ActiveRecording(
  */
 class RecordingManager(
     private val context: Context,
-    private val settingsStore: SettingsStore
+    private val settingsStore: SettingsStore,
+    transport: GlassesTransport
 ) {
+    /** All-day audio from the glasses' own microphone ("Memo Memory"), when that's the all-day source. */
+    private val glassesMemory = GlassesMemoryRecorder(context, transport)
+    val memoryState: StateFlow<MemoryState> get() = glassesMemory.state
     /** Called for every finished part (upload it). */
     var onPartFinished: ((meta: RecordingMeta, file: File, part: Int, lastPart: Boolean, partDurationMs: Long) -> Unit)? = null
 
@@ -147,7 +152,8 @@ class RecordingManager(
             val title = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now))
             saveMeta(RecordingMeta(id, RecordingKind.ALL_DAY, title, now))
         }
-        start(ActiveRecording(id, RecordingKind.ALL_DAY, existing?.title ?: id, now, micLabel(settingsStore.settings.value.allDayUseGlassesMic)))
+        val source = if (settingsStore.settings.value.allDayUseGlassesMic) "Glasses (Memo Memory)" else "Phone mic"
+        start(ActiveRecording(id, RecordingKind.ALL_DAY, existing?.title ?: id, now, source))
     }
 
     private fun setActive(value: ActiveRecording?) {
@@ -173,6 +179,7 @@ class RecordingManager(
         val s = settingsStore.settings.value
         val glassesMic = if (rec.kind == RecordingKind.MEETING) s.meetingUseGlassesMic else s.allDayUseGlassesMic
         val chunkMs = s.recorderChunkMinutes.coerceIn(1, 60) * 60_000L
+        if (rec.kind == RecordingKind.ALL_DAY && s.allDayUseGlassesMic) return glassesMemoryLoop(rec, chunkMs)
         var held: ClosedPart? = null
         while (true) {
             val current = _active.value
@@ -212,6 +219,39 @@ class RecordingManager(
         updateMeta(rec.id) { it.copy(partCount = part, durationMs = it.durationMs + durationMs) }
         return ClosedPart(file, part, durationMs)
     }
+
+    /**
+     * All-day recording from the glasses' own microphone: parts rotate every [chunkMs]. Voice commands
+     * don't pause it (it doesn't use the phone's mic). Parts without audio (glasses not worn) are dropped.
+     */
+    private suspend fun glassesMemoryLoop(rec: ActiveRecording, chunkMs: Long) {
+        var part = metaOf(rec.id)!!.partCount + 1
+        var file = memoryFile(rec.id)
+        glassesMemory.start(file)
+        while (true) {
+            withTimeoutOrNull(chunkMs) { while (_active.value?.id == rec.id) wake.receive() }
+            val stopped = _active.value?.id != rec.id
+            val closedFile = file
+            val packets = if (stopped) glassesMemory.stop() else {
+                file = memoryFile(rec.id)
+                glassesMemory.rotate(file)
+            }
+            Log.i(TAG, "memory ${closedFile.name}: ${packets * 20 / 1000}s of audio")
+            if (packets == 0) {
+                closedFile.delete()
+            } else {
+                val durationMs = packets * 20L
+                updateMeta(rec.id) { it.copy(partCount = part, durationMs = it.durationMs + durationMs) }
+                emitPart(rec, ClosedPart(closedFile, part, durationMs), lastPart = stopped)
+                part++
+            }
+            if (stopped) return
+        }
+    }
+
+    /** Time-named (sorts in order, never collides with parts left from an earlier run). */
+    private fun memoryFile(recordingId: String) =
+        File(File(rootDir, recordingId).apply { mkdirs() }, "part-${System.currentTimeMillis()}.ogg")
 
     private fun emitPart(rec: ActiveRecording, closed: ClosedPart, lastPart: Boolean) {
         // All-day recordings are summarized by schedule on the service, never "finished".
@@ -265,7 +305,7 @@ class RecordingManager(
 
     /** Audio parts still on the phone (uploaded parts are deleted after upload). */
     fun localParts(meta: RecordingMeta): List<File> =
-        File(rootDir, meta.id).listFiles { f -> f.name.startsWith("part") && f.name.endsWith(".m4a") }.orEmpty().sortedBy { it.name }
+        File(rootDir, meta.id).listFiles { f -> f.name.startsWith("part") && (f.name.endsWith(".m4a") || f.name.endsWith(".ogg")) }.orEmpty().sortedBy { it.name }
 
     /** Copies the recording's audio to Music/OpenMemo, where file managers and players see it. Returns the folder. */
     fun saveToPhone(meta: RecordingMeta): String {
@@ -274,10 +314,10 @@ class RecordingManager(
         check(parts.isNotEmpty()) { "No audio left on the phone (already uploaded)" }
         val folder = "Music/OpenMemo"
         parts.forEach { part ->
-            val name = if (parts.size == 1) "${meta.id}.m4a" else "${meta.id}-${part.name}"
+            val name = if (parts.size == 1) "${meta.id}.${part.extension}" else "${meta.id}-${part.name}"
             val values = android.content.ContentValues().apply {
                 put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name)
-                put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(android.provider.MediaStore.Audio.Media.MIME_TYPE, audioMimeType(part))
                 put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, folder)
                 put(android.provider.MediaStore.Audio.Media.TITLE, meta.title)
             }
@@ -335,6 +375,9 @@ class RecordingManager(
 
     companion object {
         const val TAG = "OpenMemoRecorder"
+
+        /** Meetings are AAC (.m4a); all-day audio from the glasses is Ogg Opus (.ogg). */
+        fun audioMimeType(file: File) = if (file.extension == "ogg") "audio/ogg" else "audio/mp4"
 
     }
 }

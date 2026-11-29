@@ -35,6 +35,17 @@ object MemoProtocol {
     /** Keepalive heartbeat (0x01 / 0x7B). */
     fun heartbeat() = DataPackage(SVC_SYSTEM, 0x7B, emptyList())
 
+    // --- Long recording ("Memo Memory"), docs/LONG_RECORDING.md; audio streams on bluetooth/RecordChannel ---
+
+    /** Long recording on/off (0x01 / 0x32, Int8). **verified**: ACK, then the 0x01/0x3C status event. */
+    fun setLongRecording(on: Boolean) = DataPackage(SVC_SYSTEM, 0x32, listOf(TlvField.int8(if (on) 1 else 0)))
+
+    /** Enables the long-recording heartbeat notification (0x01 / 0x7B, Int8 1), sent before recording. **ACK verified** */
+    fun longRecordingHeartbeat() = DataPackage(SVC_SYSTEM, 0x7B, listOf(TlvField.int8(1)))
+
+    /** Reply to the glasses' Memo Memory switch request (0x01/0x44): 0x01 / 0x45 Int8, 0 = done, 1 = failed. */
+    fun memoMemoryResult(ok: Boolean) = DataPackage(SVC_SYSTEM, 0x45, listOf(TlvField.int8(if (ok) 0 else 1)))
+
     /** Restart glasses (0x01 / 0x04). */
     fun restartDevice() = DataPackage(SVC_SYSTEM, 0x04, emptyList())
 

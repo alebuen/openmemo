@@ -206,8 +206,13 @@ acknowledged, so nothing is lost when the connection drops.
 ### Recordings
 
 - **Meetings:** say "record meeting" / "stop recording" after a long-press, or use the shortcuts panel.
-- **All-day recording** (off by default) and the **daily summary time**: Record tab.
-- Recordings are saved on the phone as AAC audio (`.m4a`), in parts. Tap a recording → **Save to phone** to
+- **Memo Memory** (all-day recording, off by default) and the **daily summary time**: Record tab. It replaces
+  the official app's Memo Memory: the glasses record with their own microphone, only while you wear them, and
+  send the audio to OpenMemo (nothing goes to MemoMind's cloud). Switching Memo Memory on or off on the
+  glasses switches it here too. The Record tab shows whether it's recording or waiting for you to put the
+  glasses on. Audio recorded while the phone is out of range stays on the glasses and is not collected yet.
+  The phone mic can be chosen instead (Record tab → Microphone).
+- Meetings are saved as AAC audio (`.m4a`), Memo Memory as Ogg Opus (`.ogg`), in parts. Tap a recording → **Save to phone** to
   copy the audio to `Music/OpenMemo`, where file managers, players and sharing apps see it.
 - Settings → Recordings also chooses the microphone (glasses or phone; the phone mic is used when the
   glasses' Bluetooth mic isn't available) and the part length.
