@@ -132,6 +132,10 @@ entry dated 1970. Clear everything with `0x02 / 0x08` (slot 2, `[]`).
 
 `0x20` (glasses → phone): temple long-press. `0x21` open, `0x26` show prompt, `0x27` show answer, `0x28` close.
 
+Verified on MemoMind One: a long-press opens the glasses' own view ("I'm listening, please speak.") and it keeps
+their microphone, so the Bluetooth headset mic gives silence until `0x28` closes it (`0x2A [0]` follows the close).
+That view ignores text sent with `0x26`/`0x27`.
+
 ## Audio channel (long recording)
 
 A second RFCOMM socket, UUID `00002024-0000-1000-8000-00805F9B34FB`, carries the glasses' own recording

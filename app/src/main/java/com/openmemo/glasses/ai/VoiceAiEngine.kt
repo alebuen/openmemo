@@ -82,9 +82,18 @@ class VoiceAiEngine(
             _state.value = VoiceAiState(phase = VoiceAiPhase.LISTENING)
             val routedBtMic = settingsStore.settings.value.recorderUseBluetoothMic && BluetoothMicRouter.acquireGlassesMic(context)
             // The recognizer is really listening only after the glasses mic link opens (~3 s); words spoken before
-            // are lost. A long-press already shows the glasses' own "I'm listening" view, so on ready we beep and
-            // pop up "Listening…" over it; a phone-started turn says "One moment…" in live text until then.
-            if (!fromGlassesButton) scope.launch { showListening(promptHeader, if (routedBtMic) "One moment…" else listeningHint) }
+            // are lost, so say "One moment…" until then, and beep + "Listening…" once ready.
+            // A long-press opens the glasses' own Voice AI view, which keeps their mic (we get silence) and ignores
+            // our text: close it now and use pop-up banners (the live-text view shows the translation app loading).
+            scope.launch {
+                val wait = if (routedBtMic) "One moment…" else listeningHint
+                if (fromGlassesButton) {
+                    transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
+                    transport.showTextOnGlasses(wait ?: "Listening…", promptHeader, useNotificationChannel = true)
+                } else {
+                    showListening(promptHeader, wait)
+                }
+            }
             listeningCue = {
                 scope.launch {
                     if (fromGlassesButton) {
@@ -143,9 +152,9 @@ class VoiceAiEngine(
         transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
 
     /**
-     * Result of a long-press turn: a pop-up banner, then the glasses' own Voice AI view (opened by the
-     * long-press) is closed. That view ignores text we send it (lens screenshots keep "I'm listening,
-     * please speak."), and the live-text view would first show the translation app loading.
+     * Result of a long-press turn as a pop-up banner. The glasses' own Voice AI view ignores text we send it
+     * (lens screenshots keep "I'm listening, please speak."); the live-text view first shows the translation
+     * app loading. The close is repeated in case the view came back.
      */
     private suspend fun showMessage(message: String, holdMs: Long = 3_000L) {
         transport.showTextOnGlasses(message, "AI", useNotificationChannel = true)
