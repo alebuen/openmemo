@@ -15,7 +15,6 @@ import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.data.SecretStore
 import com.openmemo.glasses.data.SettingsStore
 import com.openmemo.glasses.data.SpeechProvider
-import com.openmemo.glasses.protocol.HebrewGlyphEngine
 import com.openmemo.glasses.protocol.MemoProtocol
 import com.openmemo.glasses.service.GlassesForegroundService
 import kotlinx.coroutines.CoroutineScope
@@ -93,7 +92,7 @@ class VoiceAiEngine(
             if (routedBtMic && !GlassesForegroundService.micAllowed && fromGlassesButton) {
                 // Android only grants background mic access after the app has been opened (e.g. after an update).
                 Log.w(TAG, "no background mic permission: open the app once to use the glasses mic")
-                scope.launch { showMessage("Open OpenMemo on the phone once to use the glasses mic", fromGlassesButton, holdMs = 4_000L) }
+                scope.launch { showMessage("Open OpenMemo on the phone once to use the glasses mic", holdMs = 4_000L) }
             }
             val useCloud = cloudProviderReady() && (testPcm != null || GlassesForegroundService.micAllowed)
             if (!useCloud && settingsStore.settings.value.speechProvider !in setOf(SpeechProvider.PHONE, SpeechProvider.ON_DEVICE)) {
@@ -126,34 +125,22 @@ class VoiceAiEngine(
 
     /** Briefly confirms what a voice command did, in the long-press Voice AI view, then closes it. */
     fun confirmOnGlasses(text: String) {
-        scope.launch { showMessage(text, fromGlassesButton = true, holdMs = 1_500L) }
+        scope.launch { showMessage(text, holdMs = 1_500L) }
     }
 
     /**
-     * A temple long-press already opens the glasses' own Voice AI view: write into it (0x0C/0x26 prompt,
-     * 0x27 answer, 0x28 close) instead of opening the live-text view, which belongs to the glasses'
-     * translation app and shows "Raise head: bilingual/translation".
+     * A temple long-press opens the glasses' own Voice AI view, which ignores text we send it (verified with
+     * lens screenshots: it keeps "I'm listening, please speak."). Close it and use the live-text view, which
+     * shows our text; [GlassesTransport.closeTextDisplay] returns home afterwards.
      */
-    @Volatile private var voiceViewTurn = 0
-
     private suspend fun showListening(fromGlassesButton: Boolean, header: String, hint: String?) {
-        if (fromGlassesButton) {
-            voiceViewTurn++
-            transport.sendAckTracked(MemoProtocol.voiceAiShowPrompt(hint ?: "Listening…", voiceViewTurn), waitAck = false)
-        } else {
-            transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
-        }
+        if (fromGlassesButton) transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
+        transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
     }
 
-    /** Shows [message] briefly, then closes: in the Voice AI view after a long-press, else in live text. */
-    private suspend fun showMessage(message: String, fromGlassesButton: Boolean, holdMs: Long = 3_000L) {
-        if (!fromGlassesButton) return transport.showTextBriefly(message, "AI", holdMs)
-        transport.ensureGlyphsForText(message)
-        val shaped = HebrewGlyphEngine.shapeForGlasses(message, settingsStore.settings.value.visualRtlOrder)
-        transport.sendAckTracked(MemoProtocol.voiceAiShowAnswer(shaped, isFinal = true, messageId = voiceViewTurn), waitAck = false)
-        delay(holdMs)
-        transport.closeTextDisplay()
-    }
+    /** Shows [message] briefly in live text, then returns the glasses home. */
+    private suspend fun showMessage(message: String, holdMs: Long = 3_000L) =
+        transport.showTextBriefly(message, "AI", holdMs)
 
     private fun listen(
         fromGlassesButton: Boolean,
@@ -303,7 +290,7 @@ class VoiceAiEngine(
                     _state.value = VoiceAiState(partialTranscript = text)
                     endTurn()
                     if (text.isNotEmpty()) onTranscript(text)
-                    else if (fromGlassesButton) scope.launch { showMessage("Didn't catch that - try again", fromGlassesButton = true) }
+                    else if (fromGlassesButton) scope.launch { showMessage("Didn't catch that - try again") }
                 }
             }
         }
@@ -314,7 +301,7 @@ class VoiceAiEngine(
         _state.value = VoiceAiState(partialTranscript = text)
         endTurn()
         if (text.isNotEmpty()) onTranscript(text)
-        else if (fromGlassesButton) scope.launch { showMessage("Didn't catch that - try again", fromGlassesButton = true) }
+        else if (fromGlassesButton) scope.launch { showMessage("Didn't catch that - try again") }
     }
 
     private fun closeFeed() {
@@ -350,15 +337,13 @@ class VoiceAiEngine(
     }
 
     private suspend fun showPartial(partial: String) {
-        transport.ensureGlyphsForText(partial)
-        val shaped = HebrewGlyphEngine.shapeForGlasses(partial, settingsStore.settings.value.visualRtlOrder)
-        transport.sendAckTracked(MemoProtocol.voiceAiShowPrompt(shaped, voiceViewTurn), waitAck = false)
+        transport.showTextOnGlasses(partial, "AI", useNotificationChannel = false)
     }
 
     private fun fail(message: String, showOnGlasses: Boolean) {
         _state.value = VoiceAiState(phase = VoiceAiPhase.ERROR, lastError = message)
         endTurn()
-        if (showOnGlasses) scope.launch { showMessage(message, fromGlassesButton = true) }
+        if (showOnGlasses) scope.launch { showMessage(message) }
     }
 
     /** Releases the recognizer and mic, then runs the turn-end callback once. Main thread. */
