@@ -205,8 +205,16 @@ acknowledged, so nothing is lost when the connection drops.
 
 - **Meetings:** say "record meeting" / "stop recording" after a long-press, or use the shortcuts panel.
 - **All-day recording** (off by default) and the **daily summary time**: Record tab.
-- Settings → Recordings chooses the microphone for meetings and all-day recording (glasses or phone), the part
-  length and Wi-Fi-only uploads. Recordings upload through your AI service (`recording.uploadUrl`, see the protocol).
+- Recordings are saved on the phone as AAC audio (`.m4a`), in parts.
+- **Transcription happens on your AI service**, not on the phone. With **Send to AI service for
+  transcription** on (Settings → Recordings), each part uploads through your service
+  (`recording.uploadUrl`, see the protocol) and is then removed from the phone; the summary comes back and
+  shows under the recording. Until the service is connected, parts wait on the phone.
+- **Raw recording only:** turn that switch off. Nothing is uploaded or transcribed and the audio stays on
+  the phone. Tap a recording → **Save to phone** to copy it to `Music/OpenMemo`, where file managers,
+  players and sharing apps see it.
+- Settings → Recordings also chooses the microphone (glasses or phone; the phone mic is used when the
+  glasses' Bluetooth mic isn't available), the part length and Wi-Fi-only uploads.
 
 ### Teleprompter
 

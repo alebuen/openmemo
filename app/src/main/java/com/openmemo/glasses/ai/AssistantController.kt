@@ -36,7 +36,9 @@ class AssistantController(
     init {
         client.onEvent = ::onServiceEvent
         client.onServiceRequest = ::onServiceRequest
-        recordings.onPartFinished = uploads::enqueue
+        recordings.onPartFinished = { meta, file, part, last, durationMs ->
+            if (settingsStore.settings.value.uploadRecordings) uploads.enqueue(meta, file, part, last, durationMs)
+        }
         scope.launch {
             client.status.collect { if (it.state == AiLinkState.ONLINE) uploads.kick() }
         }

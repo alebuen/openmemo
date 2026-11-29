@@ -165,6 +165,8 @@ data class AppSettings(
     val meetingUseGlassesMic: Boolean = true,
     val dailySummaryTime: String = "21:00",
     val uploadWifiOnly: Boolean = true,
+    /** Off: recordings stay on the phone as raw audio and are never sent for transcription. */
+    val uploadRecordings: Boolean = true,
 
     // Device-level display (applied by the glasses to every screen)
     val deviceBrightness: Int = 7,
@@ -265,6 +267,7 @@ class SettingsStore(context: Context) {
             aiLanguage = prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage,
             speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
             speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
+            uploadRecordings = prefs.getBoolean("rec_upload", d.uploadRecordings),
             commandMatcher = CommandMatcher.entries.firstOrNull { it.name == prefs.getString("cmd_matcher", null) } ?: d.commandMatcher,
             disabledVoiceCommands = prefs.getStringSet("cmd_disabled", null).orEmpty()
                 .mapNotNull { n -> com.openmemo.glasses.ai.VoiceCommand.entries.firstOrNull { it.name == n } }.toSet(),
@@ -337,6 +340,7 @@ class SettingsStore(context: Context) {
             putString("stt_provider", s.speechProvider.name)
             putString("stt_custom_url", s.speechCustomUrl)
             putString("cmd_matcher", s.commandMatcher.name)
+            putBoolean("rec_upload", s.uploadRecordings)
             putStringSet("cmd_disabled", s.disabledVoiceCommands.map { it.name }.toSet())
             putInt("rec_chunk_min", s.recorderChunkMinutes)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)

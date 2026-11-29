@@ -256,6 +256,30 @@ class RecordingManager(
         usingGlassesMic = false
     }
 
+    /** Audio parts still on the phone (uploaded parts are deleted after upload). */
+    fun localParts(meta: RecordingMeta): List<File> =
+        File(rootDir, meta.id).listFiles { f -> f.name.startsWith("part") && f.name.endsWith(".m4a") }.orEmpty().sortedBy { it.name }
+
+    /** Copies the recording's audio to Music/OpenMemo, where file managers and players see it. Returns the folder. */
+    fun saveToPhone(meta: RecordingMeta): String {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Needs Android 10 or newer" }
+        val parts = localParts(meta)
+        check(parts.isNotEmpty()) { "No audio left on the phone (already uploaded)" }
+        val folder = "Music/OpenMemo"
+        parts.forEach { part ->
+            val name = if (parts.size == 1) "${meta.id}.m4a" else "${meta.id}-${part.name}"
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, folder)
+                put(android.provider.MediaStore.Audio.Media.TITLE, meta.title)
+            }
+            val uri = context.contentResolver.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)!!
+            context.contentResolver.openOutputStream(uri)!!.use { out -> part.inputStream().use { it.copyTo(out) } }
+        }
+        return folder
+    }
+
     private fun micLabel(glasses: Boolean) = if (glasses) "Glasses mic" else "Phone mic"
 
     // --- Metadata --------------------------------------------------------------------------------

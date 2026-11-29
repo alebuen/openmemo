@@ -445,6 +445,12 @@ private fun RecordingSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
     val pending by app.uploads.pending.collectAsState()
     GroupCard {
+        SwitchRow(
+            "Send to AI service for transcription", s.uploadRecordings,
+            subtitle = if (s.uploadRecordings) "Uploaded through your AI service, then removed from the phone"
+            else "Raw audio only: recordings stay on the phone, nothing is transcribed"
+        ) { v -> app.settingsStore.update { it.copy(uploadRecordings = v) } }
+        RowDivider()
         ChoiceRow("Meeting microphone", listOf(true, false), s.meetingUseGlassesMic, label = { if (it) "Glasses mic" else "Phone mic" }) { v ->
             app.settingsStore.update { it.copy(meetingUseGlassesMic = v) }
         }

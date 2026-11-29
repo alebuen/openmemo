@@ -134,6 +134,8 @@ private fun AllDaySection(app: OpenMemoApp) {
 @Composable
 private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
     var expanded by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf("") }
+    val settings by app.settingsStore.settings.collectAsState()
     val pending by app.uploads.pending.collectAsState()
     val link by app.aiClient.status.collectAsState()
     val waiting = pending.count { it.recordingId == meta.id }
@@ -152,14 +154,19 @@ private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
                 waiting > 0 && link.state != AiLinkState.ONLINE -> StatusChip("Waiting for AI service", WarnAmber)
                 waiting > 0 -> StatusChip("Uploading ${meta.uploadedParts}/${meta.uploadedParts + waiting}", WarnAmber)
                 meta.partCount > 0 && meta.uploadedParts >= meta.partCount -> StatusChip("Uploaded", TextMuted)
+                !settings.uploadRecordings -> StatusChip("On phone", TextMuted)
             }
         }
         if (expanded) {
             Spacer(Modifier.height(8.dp))
             Text(meta.summary ?: "No summary yet.", color = if (meta.summary != null) TextPrimary else TextMuted, fontSize = 14.sp)
+            if (saved.isNotEmpty()) Text(saved, color = TextMuted, fontSize = 12.sp)
             meta.uploadError?.takeIf { waiting > 0 }?.let { Text("Last error: $it", color = DangerRed, fontSize = 12.sp) }
             Row {
                 if (waiting > 0) TextButton(onClick = { app.uploads.kick() }) { Text("Retry now") }
+                if (app.recordings.localParts(meta).isNotEmpty()) TextButton(onClick = {
+                    saved = runCatching { app.recordings.saveToPhone(meta) }.fold({ "Saved to $it" }, { "Couldn't save: ${it.message}" })
+                }) { Text("Save to phone") }
                 TextButton(onClick = { app.uploads.dropRecording(meta.id); app.recordings.delete(meta) }) { Text("Delete", color = DangerRed) }
             }
         }
