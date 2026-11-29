@@ -66,6 +66,10 @@ class RecordingManager(
     /** Collects what the glasses stored in their own memory and frees their space. */
     @Suppress("unused")
     private val storedDownloader = StoredRecordingsDownloader(context, transport, this)
+
+    init {
+        glassesMemory.onCallRecorded = { startMs, file, durationMs -> importPart(1, startMs, file, durationMs) }
+    }
     /** Called for every finished part (upload it). */
     var onPartFinished: ((meta: RecordingMeta, file: File, part: Int, lastPart: Boolean, partDurationMs: Long) -> Unit)? = null
 
@@ -154,6 +158,16 @@ class RecordingManager(
         Log.i(TAG, "imported ${durationMs / 1000}s from the glasses into $id")
         onPartFinished?.invoke(meta, target, meta.partCount, call, durationMs)
     }
+
+    /** Memo Memory parts not transcribed yet (survives restarts; the part being recorded is left out). */
+    fun untranscribedParts(meta: RecordingMeta): List<File> {
+        val done = File(File(rootDir, meta.id), TRANSCRIBED_LIST).takeIf { it.exists() }?.readLines()?.toSet().orEmpty()
+        return localParts(meta).filter { it.name !in done && it != glassesMemory.currentFile }
+    }
+
+    @Synchronized
+    fun markPartTranscribed(recordingId: String, part: File) =
+        File(File(rootDir, recordingId), TRANSCRIBED_LIST).appendText(part.name + "\n")
 
     /** Appends "[HH:mm] text" to a day's transcript (Memo Memory notes, part by part). */
     @Synchronized
@@ -411,6 +425,7 @@ class RecordingManager(
 
     companion object {
         const val TAG = "OpenMemoRecorder"
+        private const val TRANSCRIBED_LIST = "transcribed-parts.txt"
 
         /** Meetings are AAC (.m4a); all-day audio from the glasses is Ogg Opus (.ogg). */
         fun audioMimeType(file: File) = if (file.extension == "ogg") "audio/ogg" else "audio/mp4"

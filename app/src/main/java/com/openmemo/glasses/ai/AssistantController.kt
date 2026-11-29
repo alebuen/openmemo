@@ -88,8 +88,8 @@ class AssistantController(
 
     private suspend fun run(command: VoiceCommand, spoken: String) {
         Log.i(TAG, "voice command ${command.name}")
-        // A command is done once it runs: close the "Listening… / You: …" window on the glasses.
-        transport.closeTextDisplay()
+        // Say what the command did (music comes back a few seconds later), then close the window.
+        if (!command.isMeeting) voice.confirmOnGlasses(command.label) else transport.closeTextDisplay()
         when (command) {
             VoiceCommand.START_MEETING -> {
                 recordings.startMeeting()

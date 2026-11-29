@@ -36,10 +36,22 @@ enum class MemoryState(val label: String) {
  * The glasses record only while worn, so recording is re-enabled when they're put on again.
  */
 class GlassesMemoryRecorder(context: Context, private val transport: GlassesTransport) {
+    private val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+    /** A phone call's audio was captured (Ogg Opus [file], started at [startMs]). */
+    var onCallRecorded: ((startMs: Long, file: File, durationMs: Long) -> Unit)? = null
+    private val callsDir = (context.getExternalFilesDir("stored") ?: File(context.filesDir, "stored")).apply { mkdirs() }
+    @Volatile private var inCall = false
+    private var callWriter: OggOpusWriter? = null
+    private var callFile: File? = null
+    private var callStartMs = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val channel = RecordChannel(context, RecordChannel.LIVE_AUDIO)
     private val lock = Any()
     private var writer: OggOpusWriter? = null
+    private var writerFile: File? = null
+
+    /** The Memo Memory part file being written right now (not finished, don't transcribe it yet). */
+    val currentFile: File? get() = synchronized(lock) { writerFile }
     private var channelJob: Job? = null
     @Volatile private var wanted = false
     @Volatile private var glassesRecording = false
@@ -56,7 +68,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
 
     /** Starts recording into [file] (Ogg Opus). */
     fun start(file: File) {
-        synchronized(lock) { writer = OggOpusWriter(file) }
+        synchronized(lock) { writer = OggOpusWriter(file); writerFile = file }
         wanted = true
         updateState()
         if (transport.status.value.state == ConnectionState.CONNECTED) openChannel()
@@ -66,6 +78,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
     fun rotate(file: File): Int = synchronized(lock) {
         val old = writer
         writer = OggOpusWriter(file)
+        writerFile = file
         old?.close()
         old?.packets ?: 0
     }
@@ -103,6 +116,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         return synchronized(lock) {
             val w = writer
             writer = null
+            writerFile = null
             w?.close()
             w?.packets ?: 0
         }
@@ -130,6 +144,10 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
                     Log.i(TAG, "glasses recording ${if (ev.on) "running" else "stopped"}")
                     updateState()
                 }
+                is GlassesEvent.PhoneCall -> when (ev.state) {
+                    1 -> startCall()
+                    2 -> scope.launch { endCall() }
+                }
                 is GlassesEvent.WearState -> {
                     Log.i(TAG, "glasses ${if (ev.worn) "put on" else "taken off"}")
                     // Put on again while we want audio but the glasses aren't recording: ask again.
@@ -138,6 +156,45 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
                 else -> Unit
             }
         }
+    }
+
+    /** A call is going through the glasses: capture its audio (stream 0x93 on the audio channel). */
+    private fun startCall() {
+        if (inCall) return
+        // 0x01/0x30 follows the glasses' headset audio link, which our own voice commands also open:
+        // only a real phone call puts Android in MODE_IN_CALL (voice commands use MODE_IN_COMMUNICATION).
+        if (audioManager.mode != android.media.AudioManager.MODE_IN_CALL) {
+            Log.i(TAG, "headset audio opened, but no phone call (mode ${audioManager.mode}): not recording a call")
+            return
+        }
+        callStartMs = System.currentTimeMillis()
+        val file = File(callsDir, "call-$callStartMs.ogg")
+        synchronized(lock) {
+            callFile = file
+            callWriter = OggOpusWriter(file)
+        }
+        inCall = true
+        Log.i(TAG, "phone call started: capturing its audio")
+        if (transport.status.value.state != ConnectionState.CONNECTED) return
+        openChannel()
+        scope.launch {
+            withTimeoutOrNull(5_000L) { while (!channel.isOpen) delay(100L) }
+            transport.sendAckTracked(MemoProtocol.startCallAudio())
+        }
+    }
+
+    private suspend fun endCall() {
+        if (!inCall) return
+        transport.sendAckTracked(MemoProtocol.stopCallAudio())
+        delay(2_000L) // last frames
+        inCall = false
+        val (writer, file) = synchronized(lock) { (callWriter to callFile).also { callWriter = null; callFile = null } }
+        writer?.close()
+        val packets = writer?.packets ?: 0
+        Log.i(TAG, "phone call ended: ${packets * 20 / 1000}s of call audio")
+        if (!wanted) channel.close()
+        if (file == null) return
+        if (packets == 0) file.delete() else onCallRecorded?.invoke(callStartMs, file, packets * 20L)
     }
 
     private fun updateState() {
@@ -153,12 +210,18 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         if (channelJob?.isActive == true) return
         val address = transport.status.value.deviceAddress
         channelJob = scope.launch {
-            while (wanted && transport.status.value.state == ConnectionState.CONNECTED) {
+            while ((wanted || inCall) && transport.status.value.state == ConnectionState.CONNECTED) {
                 val parser = RecordPacketParser()
-                channel.run(address, onConnected = { scope.launch { enableRecording() } }) { bytes, n -> parser.feed(bytes, n).forEach(::onFrame) }
+                val callParser = RecordPacketParser(RecordPacketParser.TYPE_PHONE_CALL)
+                channel.run(address, onConnected = { if (wanted) scope.launch { enableRecording() } }) { bytes, n ->
+                    parser.feed(bytes, n).forEach(::onFrame)
+                    val callFrames = callParser.feed(bytes, n)
+                    if (callFrames.isNotEmpty()) synchronized(lock) { callWriter?.let { w -> callFrames.forEach(w::write) } }
+                }
+                Log.i(TAG, "audio channel packet types seen: ${parser.seenTypes.entries.joinToString { "0x%02X=%d".format(it.key, it.value) }}")
                 glassesRecording = false
                 updateState()
-                if (wanted) delay(5_000L) // channel dropped while recording: retry
+                if (wanted || inCall) delay(5_000L) // channel dropped while recording: retry
             }
         }
     }

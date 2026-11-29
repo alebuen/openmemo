@@ -51,6 +51,12 @@ object MemoProtocol {
      */
     fun startStoredRecordingDownload() = DataPackage(SVC_STORAGE, 0x31, listOf(TlvField.int8(1), TlvField.int8(1)))
 
+    /** The official app sends this when a call starts, before it records the call audio (0x0E/0x13, no fields). */
+    fun startCallAudio() = DataPackage(SVC_STORAGE, 0x13, emptyList())
+
+    /** Stops call audio (0x0E/0x0D [Int8 0]), as the official app does when the call ends. */
+    fun stopCallAudio() = DataPackage(SVC_STORAGE, 0x0D, listOf(TlvField.int8(0)))
+
     /** Reply to the glasses' Memo Memory switch request (0x01/0x44): 0x01 / 0x45 Int8, 0 = done, 1 = failed. */
     fun memoMemoryResult(ok: Boolean) = DataPackage(SVC_SYSTEM, 0x45, listOf(TlvField.int8(if (ok) 0 else 1)))
 

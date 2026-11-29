@@ -78,6 +78,8 @@ sealed class GlassesEvent {
     data class MemoMemoryRequest(val on: Boolean) : GlassesEvent()
     /** 0x01/0x2D: wear sensor, the glasses were put on or taken off. */
     data class WearState(val worn: Boolean) : GlassesEvent()
+    /** 0x01/0x30: a phone call through the glasses; [state] 1 = started, 2 = ended (seen on the glasses). */
+    data class PhoneCall(val state: Int) : GlassesEvent()
     /**
      * 0x0E/0x30: the glasses hold a stored recording (repeated every ~6 s until downloaded).
      * [type] 1 = phone call, 2 = Memo Memory; times are Unix seconds.
@@ -572,6 +574,7 @@ class GlassesTransport(
                             }
                         }
                     }
+                    0x30 -> _events.tryEmit(GlassesEvent.PhoneCall(pkg.bodyFields.firstOrNull()?.asUint8() ?: 0))
                     0x2D -> _events.tryEmit(GlassesEvent.WearState((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
                     0x3C -> _events.tryEmit(GlassesEvent.LongRecordingStatus((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
                     0x44 -> _events.tryEmit(GlassesEvent.MemoMemoryRequest((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))

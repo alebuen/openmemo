@@ -80,7 +80,10 @@ class VoiceAiEngine(
             }
             _state.value = VoiceAiState(phase = VoiceAiPhase.LISTENING)
             val routedBtMic = settingsStore.settings.value.recorderUseBluetoothMic && BluetoothMicRouter.acquireGlassesMic(context)
-            scope.launch { showListening(fromGlassesButton, promptHeader, listeningHint) }
+            // Until the recognizer is really listening (the glasses mic link takes ~3 s) say so, otherwise
+            // short words like "stop" are spoken into the gap and lost. "Listening…" + a beep come on ready.
+            scope.launch { showListening(fromGlassesButton, promptHeader, if (routedBtMic) "One moment…" else listeningHint) }
+            listeningCue = { if (fromGlassesButton) scope.launch { showListening(true, promptHeader, listeningHint); beep() } }
             // Give the Bluetooth SCO link time to open before the recognizer grabs the mic.
             // Feed the glasses mic to the recognizer when Android lets us record in the background
             // (service started with the microphone type, i.e. the app was opened since the last update).
@@ -104,6 +107,22 @@ class VoiceAiEngine(
     fun stopListening() = mainHandler.post {
         if (_state.value.phase == VoiceAiPhase.LISTENING) _state.value = VoiceAiState()
         endTurn()
+    }
+
+    /** Shows "Listening…" and beeps once the recognizer is ready (set per turn). */
+    @Volatile private var listeningCue: (() -> Unit)? = null
+
+    /** Short beep in the glasses (the call audio path is open while listening) when we start listening. */
+    private fun beep() = runCatching {
+        android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 70).apply {
+            startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
+            mainHandler.postDelayed({ release() }, 400L)
+        }
+    }
+
+    /** Briefly confirms what a voice command did, in the long-press Voice AI view, then closes it. */
+    fun confirmOnGlasses(text: String) {
+        scope.launch { showMessage(text, fromGlassesButton = true, holdMs = 1_500L) }
     }
 
     /**
@@ -152,7 +171,11 @@ class VoiceAiEngine(
             deliver(_state.value.partialTranscript, fromGlassesButton, onTranscript)
         }
         sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { Log.d(TAG, "ready") }
+            override fun onReadyForSpeech(params: Bundle?) {
+                Log.d(TAG, "ready")
+                listeningCue?.invoke()
+                listeningCue = null
+            }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -247,6 +270,8 @@ class VoiceAiEngine(
         val cancel = AtomicBoolean(false)
         cloudCancel = cancel
         val s = settingsStore.settings.value
+        listeningCue?.invoke() // recording starts now
+        listeningCue = null
         scope.launch {
             val pcm = testPcm ?: GlassesMicRecorder.recordUtterance(cancel)
             if (cancel.get()) return@launch

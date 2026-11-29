@@ -68,6 +68,7 @@ class OpenMemoApp : Application() {
         transcriptions = com.openmemo.glasses.transcription.TranscriptionManager(
             settingsStore, secretStore, recordings, com.openmemo.glasses.transcription.WhisperModels(this)
         )
+        transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
             kotlin.concurrent.thread(name = "gemma-warmup") { commandClassifier.warmUp() }
         }

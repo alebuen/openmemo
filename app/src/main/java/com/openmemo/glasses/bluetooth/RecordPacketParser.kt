@@ -8,6 +8,9 @@ package com.openmemo.glasses.bluetooth
 class RecordPacketParser(private val type: Int = TYPE_LONG_RECORDING) {
     private var buf = ByteArray(0)
 
+    /** Packet count per stream type seen (all types, for diagnostics). */
+    val seenTypes = mutableMapOf<Int, Int>()
+
     fun feed(bytes: ByteArray, length: Int = bytes.size): List<ByteArray> {
         buf += bytes.copyOf(length)
         val frames = mutableListOf<ByteArray>()
@@ -19,7 +22,9 @@ class RecordPacketParser(private val type: Int = TYPE_LONG_RECORDING) {
             val frameSize = frameSize(pos, count) ?: break // need more bytes to tell
             val total = HEADER + count * frameSize
             if (buf.size - pos < total) break
-            if ((buf[pos + 1].toInt() and 0xFF) == type) {
+            val packetType = buf[pos + 1].toInt() and 0xFF
+            seenTypes[packetType] = (seenTypes[packetType] ?: 0) + 1
+            if (packetType == type) {
                 for (f in 0 until count) {
                     val start = pos + HEADER + f * frameSize + (frameSize - OPUS_BYTES)
                     frames += buf.copyOfRange(start, start + OPUS_BYTES)
@@ -41,6 +46,7 @@ class RecordPacketParser(private val type: Int = TYPE_LONG_RECORDING) {
 
     companion object {
         const val TYPE_LONG_RECORDING = 0x91
+        const val TYPE_PHONE_CALL = 0x93
         private const val MAGIC = 0x52.toByte()
         private const val HEADER = 12
         private const val MAX_FRAMES = 8
