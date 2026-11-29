@@ -3,6 +3,7 @@ package com.openmemo.glasses.ai
 import android.util.Log
 import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.data.CommandMatcher
+import com.openmemo.glasses.protocol.MemoProtocol
 import com.openmemo.glasses.data.SettingsStore
 import com.openmemo.glasses.plugins.Plugins
 import com.openmemo.glasses.service.RecordingKind
@@ -79,6 +80,8 @@ class AssistantController(
 
     private suspend fun run(command: VoiceCommand, spoken: String) {
         Log.i(TAG, "voice command ${command.name}")
+        // A command is done once it runs: close the "Listening… / You: …" window on the glasses.
+        transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
         when (command) {
             VoiceCommand.START_MEETING -> {
                 recordings.startMeeting()

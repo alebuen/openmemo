@@ -295,7 +295,7 @@ class VoiceAiEngine(
     private suspend fun showPartial(partial: String) {
         transport.ensureGlyphsForText(partial)
         val shaped = HebrewGlyphEngine.shapeForGlasses(partial, settingsStore.settings.value.visualRtlOrder)
-        transport.sendAckTracked(MemoProtocol.sendLiveTextLines(listOf("You:", shaped)), waitAck = false)
+        transport.sendAckTracked(MemoProtocol.sendLiveTextLines(listOf(shaped)), waitAck = false)
     }
 
     private fun fail(message: String, showOnGlasses: Boolean) {
