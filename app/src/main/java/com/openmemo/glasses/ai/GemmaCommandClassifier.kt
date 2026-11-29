@@ -7,6 +7,8 @@ import android.util.Log
 import com.google.ai.edge.localagents.rag.models.EmbedData
 import com.google.ai.edge.localagents.rag.models.EmbeddingRequest
 import com.google.ai.edge.localagents.rag.models.GemmaEmbeddingModel
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 
 /**
@@ -39,20 +41,49 @@ class GemmaCommandClassifier(private val context: Context) {
         }
     }
 
-    /** Blocking (first call loads the model, about a second). Returns the spoken command or null. */
+    /** Blocking (the first call loads the model, several seconds; see [warmUp]). Returns the spoken command or null. */
     @Synchronized
     fun classify(text: String): VoiceCommand? {
         val started = System.currentTimeMillis()
-        val m = model ?: GemmaEmbeddingModel(modelFile.path, tokenizerFile.path, false).also { model = it }
-        val ex = examples ?: CommandExamples.COMMANDS.flatMap { c -> c.examples.map { c.command to it } }.let { pairs ->
-            val vectors = embedAll(m, pairs.map { it.second })
-            pairs.zip(vectors) { (command, _), v -> command to v }
-        }.also { examples = it }
-        val (closest, score) = CommandExamples.best(embedAll(m, listOf(text)).single(), ex)
+        val m = loadedModel()
+        val (closest, score) = CommandExamples.best(embedAll(m, listOf(text)).single(), loadedExamples(m))
         val result = closest.takeIf { score >= CommandExamples.THRESHOLD }
         Log.i(TAG, "\"$text\" -> ${result ?: "no command"} (closest $closest ${"%.2f".format(score)}) in ${System.currentTimeMillis() - started} ms")
         return result
     }
+
+    /** Loads the model and example vectors ahead of the first command. Blocking. */
+    @Synchronized
+    fun warmUp() {
+        val started = System.currentTimeMillis()
+        loadedExamples(loadedModel())
+        Log.i(TAG, "model ready in ${System.currentTimeMillis() - started} ms")
+    }
+
+    private fun loadedModel() = model ?: GemmaEmbeddingModel(modelFile.path, tokenizerFile.path, false).also { model = it }
+
+    /** Example vectors, cached on disk (they only change with the model or the example phrases). */
+    private fun loadedExamples(m: GemmaEmbeddingModel): List<Pair<VoiceCommand, FloatArray>> {
+        examples?.let { return it }
+        val pairs = CommandExamples.COMMANDS.flatMap { c -> c.examples.map { c.command to it } }
+        val cache = File(dir, "examples-${(pairs.toString() + modelFile.length()).hashCode()}.bin")
+        val vectors = if (cache.exists()) readVectors(cache, pairs.size) else embedAll(m, pairs.map { it.second }).also { writeVectors(cache, it) }
+        return pairs.zip(vectors) { (command, _), v -> command to v }.also { examples = it }
+    }
+
+    private fun writeVectors(file: File, vectors: List<FloatArray>) {
+        dir.listFiles { f -> f.name.startsWith("examples-") }?.forEach { it.delete() }
+        DataOutputStream(file.outputStream().buffered()).use { out ->
+            out.writeInt(vectors.first().size)
+            vectors.forEach { v -> v.forEach(out::writeFloat) }
+        }
+    }
+
+    private fun readVectors(file: File, count: Int): List<FloatArray> =
+        DataInputStream(file.inputStream().buffered()).use { input ->
+            val size = input.readInt()
+            List(count) { FloatArray(size) { input.readFloat() } }
+        }
 
     @Synchronized
     fun close() {

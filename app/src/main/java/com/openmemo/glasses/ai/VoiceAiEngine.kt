@@ -122,6 +122,13 @@ class VoiceAiEngine(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         val sr = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = sr
+        var finished = false
+        // With supplied audio the recognizer may never end on its own: finish ourselves after a pause in the words.
+        val finishWithPartial = Runnable {
+            if (finished || recognizer !== sr) return@Runnable
+            finished = true
+            deliver(_state.value.partialTranscript, fromGlassesButton, onTranscript)
+        }
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { Log.d(TAG, "ready") }
             override fun onBeginningOfSpeech() = Unit
@@ -141,6 +148,14 @@ class VoiceAiEngine(
                     else -> "Speech error ($error)"
                 }
                 Log.w(TAG, "recognizer error $error (attempt ${attempt + 1})")
+                if (finished) return
+                mainHandler.removeCallbacks(finishWithPartial)
+                // Stopping a supplied-audio session reports an error even when words were heard: keep them.
+                if (_state.value.partialTranscript.isNotEmpty()) {
+                    finished = true
+                    deliver(_state.value.partialTranscript, fromGlassesButton, onTranscript)
+                    return
+                }
                 // Google's online recognizer drops connections now and then (marked retryable): try once more.
                 // Supplied audio only works with an offline language pack (Google has none for Hebrew):
                 // fall back to the recognizer's own (phone) mic and don't try the glasses mic for this language again.
@@ -166,19 +181,18 @@ class VoiceAiEngine(
                 val partial = firstResult(partialResults)
                 if (partial.isEmpty() || partial == _state.value.partialTranscript) return
                 Log.d(TAG, "partial: $partial")
+                mainHandler.removeCallbacks(finishWithPartial)
+                mainHandler.postDelayed(finishWithPartial, PAUSE_AFTER_WORDS_MS)
                 _state.value = _state.value.copy(partialTranscript = partial)
                 if (fromGlassesButton) scope.launch { showPartial(partial) }
             }
 
             override fun onResults(results: Bundle?) {
-                Log.d(TAG, "raw results: ${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.size} hyps, partial so far '${_state.value.partialTranscript}'")
+                if (finished) return
+                finished = true
+                mainHandler.removeCallbacks(finishWithPartial)
                 // Some recognizers (Pixel's on-device one with supplied audio) end with an empty final result; keep the last partial.
-                val text = firstResult(results).ifEmpty { _state.value.partialTranscript }
-                Log.i(TAG, "heard: $text")
-                _state.value = VoiceAiState(partialTranscript = text)
-                endTurn()
-                if (text.isNotEmpty()) onTranscript(text)
-                else if (fromGlassesButton) scope.launch { transport.showTextOnGlasses("Didn't catch that - try again", "AI", useNotificationChannel = false) }
+                deliver(firstResult(results).ifEmpty { _state.value.partialTranscript }, fromGlassesButton, onTranscript)
             }
         })
         val intent = recognizerIntent()
@@ -236,6 +250,14 @@ class VoiceAiEngine(
                 }
             }
         }
+    }
+
+    private fun deliver(text: String, fromGlassesButton: Boolean, onTranscript: (String) -> Unit) {
+        Log.i(TAG, "heard: $text")
+        _state.value = VoiceAiState(partialTranscript = text)
+        endTurn()
+        if (text.isNotEmpty()) onTranscript(text)
+        else if (fromGlassesButton) scope.launch { transport.showTextOnGlasses("Didn't catch that - try again", "AI", useNotificationChannel = false) }
     }
 
     private fun closeFeed() {
@@ -302,6 +324,7 @@ class VoiceAiEngine(
     private companion object {
         const val TAG = "OpenMemoVoice"
         const val MAX_LISTEN_MS = 10_000L
+        const val PAUSE_AFTER_WORDS_MS = 1_200L
         val FEED_REJECTED_ERRORS = setOf(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
         val RETRYABLE_ERRORS = setOf(
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
