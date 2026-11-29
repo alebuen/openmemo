@@ -81,10 +81,20 @@ class VoiceAiEngine(
             }
             _state.value = VoiceAiState(phase = VoiceAiPhase.LISTENING)
             val routedBtMic = settingsStore.settings.value.recorderUseBluetoothMic && BluetoothMicRouter.acquireGlassesMic(context)
-            // Until the recognizer is really listening (the glasses mic link takes ~3 s) say so, otherwise
-            // short words like "stop" are spoken into the gap and lost. "Listening…" + a beep come on ready.
-            scope.launch { showListening(fromGlassesButton, promptHeader, if (routedBtMic) "One moment…" else listeningHint) }
-            listeningCue = { if (fromGlassesButton) scope.launch { showListening(true, promptHeader, listeningHint); beep() } }
+            // The recognizer is really listening only after the glasses mic link opens (~3 s); words spoken before
+            // are lost. A long-press already shows the glasses' own "I'm listening" view, so on ready we beep and
+            // pop up "Listening…" over it; a phone-started turn says "One moment…" in live text until then.
+            if (!fromGlassesButton) scope.launch { showListening(promptHeader, if (routedBtMic) "One moment…" else listeningHint) }
+            listeningCue = {
+                scope.launch {
+                    if (fromGlassesButton) {
+                        beep()
+                        transport.showTextOnGlasses(listeningHint ?: "Listening…", promptHeader, useNotificationChannel = true)
+                    } else {
+                        showListening(promptHeader, listeningHint)
+                    }
+                }
+            }
             // Give the Bluetooth SCO link time to open before the recognizer grabs the mic.
             // Feed the glasses mic to the recognizer when Android lets us record in the background
             // (service started with the microphone type, i.e. the app was opened since the last update).
@@ -128,19 +138,20 @@ class VoiceAiEngine(
         scope.launch { showMessage(text, holdMs = 1_500L) }
     }
 
-    /**
-     * A temple long-press opens the glasses' own Voice AI view, which ignores text we send it (verified with
-     * lens screenshots: it keeps "I'm listening, please speak."). Close it and use the live-text view, which
-     * shows our text; [GlassesTransport.closeTextDisplay] returns home afterwards.
-     */
-    private suspend fun showListening(fromGlassesButton: Boolean, header: String, hint: String?) {
-        if (fromGlassesButton && !transport.liveTextShowing) transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
+    /** Live-text "Listening…" for a turn started from the phone. */
+    private suspend fun showListening(header: String, hint: String?) =
         transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
-    }
 
-    /** Shows [message] briefly in live text, then returns the glasses home. */
-    private suspend fun showMessage(message: String, holdMs: Long = 3_000L) =
-        transport.showTextBriefly(message, "AI", holdMs)
+    /**
+     * Result of a long-press turn: a pop-up banner, then the glasses' own Voice AI view (opened by the
+     * long-press) is closed. That view ignores text we send it (lens screenshots keep "I'm listening,
+     * please speak."), and the live-text view would first show the translation app loading.
+     */
+    private suspend fun showMessage(message: String, holdMs: Long = 3_000L) {
+        transport.showTextOnGlasses(message, "AI", useNotificationChannel = true)
+        delay(holdMs)
+        transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
+    }
 
     private fun listen(
         fromGlassesButton: Boolean,
@@ -226,7 +237,6 @@ class VoiceAiEngine(
                 mainHandler.removeCallbacks(finishWithPartial)
                 mainHandler.postDelayed(finishWithPartial, PAUSE_AFTER_WORDS_MS)
                 _state.value = _state.value.copy(partialTranscript = partial)
-                if (fromGlassesButton) scope.launch { showPartial(partial) }
             }
 
             override fun onResults(results: Bundle?) {
@@ -334,10 +344,6 @@ class VoiceAiEngine(
         prefs.edit().putBoolean("offline_pack_requested_$lang", true).apply()
         Log.i(TAG, "requesting offline speech pack for $lang")
         sr.triggerModelDownload(intent)
-    }
-
-    private suspend fun showPartial(partial: String) {
-        transport.showTextOnGlasses(partial, "AI", useNotificationChannel = false)
     }
 
     private fun fail(message: String, showOnGlasses: Boolean) {
