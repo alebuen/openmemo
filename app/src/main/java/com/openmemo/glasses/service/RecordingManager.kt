@@ -114,12 +114,14 @@ class RecordingManager(
     /** Frees the microphone for a voice command. Call [resumeAfterListening] (or stop) afterwards. */
     suspend fun pauseForListening() {
         val current = _active.value ?: return
+        glassesMemory.pauseForVoice() // no-op unless Memo Memory records with the glasses' own mic
         setActive(current.copy(pausedForListening = true))
         withTimeoutOrNull(3_000L) { while (recorder != null) delay(50) }
     }
 
     fun resumeAfterListening() {
         val current = _active.value ?: return
+        glassesMemory.resumeAfterVoice()
         if (current.pausedForListening) setActive(current.copy(pausedForListening = false))
     }
 

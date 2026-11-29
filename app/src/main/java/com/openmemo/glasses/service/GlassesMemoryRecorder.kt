@@ -42,6 +42,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
     @Volatile private var wanted = false
     @Volatile private var glassesRecording = false
     @Volatile private var lastFrameAt = 0L
+    @Volatile private var paused = false
 
     private val _state = MutableStateFlow(MemoryState.OFF)
     val state: StateFlow<MemoryState> = _state.asStateFlow()
@@ -67,9 +68,28 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         old?.packets ?: 0
     }
 
+    /**
+     * Frees the glasses' microphone for a voice command: while they record for Memo Memory, their
+     * Bluetooth headset mic is silent. The channel and file stay open, so the flushed audio is kept.
+     */
+    suspend fun pauseForVoice() {
+        if (!wanted || !channel.isOpen) return
+        paused = true
+        transport.sendAckTracked(MemoProtocol.setLongRecording(false))
+        Log.i(TAG, "paused for a voice command")
+    }
+
+    /** Continues recording after [pauseForVoice]. */
+    fun resumeAfterVoice() {
+        if (!paused) return
+        paused = false
+        if (wanted && channel.isOpen) scope.launch { enableRecording() }
+    }
+
     /** Stops the glasses' recording, waits for their last batch and closes the file. Returns its packet count. */
     suspend fun stop(): Int {
         wanted = false
+        paused = false
         if (channel.isOpen) {
             transport.sendAckTracked(MemoProtocol.setLongRecording(false))
             waitForLastBatch()
@@ -109,7 +129,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
                 is GlassesEvent.WearState -> {
                     Log.i(TAG, "glasses ${if (ev.worn) "put on" else "taken off"}")
                     // Put on again while we want audio but the glasses aren't recording: ask again.
-                    if (ev.worn && wanted && channel.isOpen && !glassesRecording) scope.launch { enableRecording() }
+                    if (ev.worn && wanted && !paused && channel.isOpen && !glassesRecording) scope.launch { enableRecording() }
                 }
                 else -> Unit
             }
