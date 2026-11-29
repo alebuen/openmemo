@@ -21,31 +21,17 @@ android {
 
     // Plugins are folders with plugin.properties (class=<object implementing OpenMemoPlugin>), java/,
     // and optional res/, AndroidManifest.xml, test/java/. See docs/PLUGINS.md.
-    //  - plugins/        committed, part of every build (Maps, Spotify)
-    //  - local-plugins/  git-ignored, only in the "personal" build (e.g. Smart Guitar)
-    val sharedPlugins = pluginDirs(rootProject.file("plugins"))
-    val localPlugins = pluginDirs(rootProject.file("local-plugins"))
-    flavorDimensions += "edition"
-    productFlavors {
-        create("standard") { dimension = "edition"; isDefault = true }
-        if (localPlugins.isNotEmpty()) create("personal") { dimension = "edition" }
-    }
+    //  - plugins/        committed (Maps, News, Spotify)
+    //  - local-plugins/  git-ignored, private plugins (e.g. Smart Guitar); included whenever present
+    val plugins = pluginDirs(rootProject.file("plugins")) + pluginDirs(rootProject.file("local-plugins"))
     sourceSets.getByName("main") {
-        sharedPlugins.forEach { java.srcDir(it.resolve("java")); res.srcDir(it.resolve("res")) }
+        plugins.forEach { java.srcDir(it.resolve("java")); res.srcDir(it.resolve("res")) }
+        java.srcDir(writePluginRegistry(plugins))
     }
-    sourceSets.getByName("test") { sharedPlugins.forEach { java.srcDir(it.resolve("test/java")) } }
-    sourceSets.getByName("standard") {
-        java.srcDir(writePluginRegistry("standard", sharedPlugins))
-        manifest.srcFile(writePluginManifest("standard", sharedPlugins))
-    }
-    if (localPlugins.isNotEmpty()) {
-        sourceSets.getByName("personal") {
-            localPlugins.forEach { java.srcDir(it.resolve("java")); res.srcDir(it.resolve("res")) }
-            java.srcDir(writePluginRegistry("personal", sharedPlugins + localPlugins))
-            manifest.srcFile(writePluginManifest("personal", sharedPlugins + localPlugins))
-        }
-        sourceSets.getByName("testPersonal") { localPlugins.forEach { java.srcDir(it.resolve("test/java")) } }
-    }
+    sourceSets.getByName("test") { plugins.forEach { java.srcDir(it.resolve("test/java")) } }
+    // Plugin manifests merge in through the build-type source sets (main keeps the app manifest).
+    val pluginManifest = writePluginManifest(plugins)
+    listOf("debug", "release").forEach { sourceSets.getByName(it) { manifest.srcFile(pluginManifest) } }
 
     buildTypes {
         release {
@@ -121,9 +107,9 @@ fun pluginClass(dir: File): String {
     return requireNotNull(props.getProperty("class")) { "${dir.name}/plugin.properties needs class=..." }
 }
 
-/** Generates `object Plugins { val all = listOf(...) }` for one flavor. Returns the source dir. */
-fun writePluginRegistry(flavor: String, dirs: List<File>): File {
-    val out = layout.buildDirectory.dir("generated/openmemoPlugins/$flavor/java").get().asFile
+/** Generates `object Plugins { val all = listOf(...) }`. Returns the source dir. */
+fun writePluginRegistry(dirs: List<File>): File {
+    val out = layout.buildDirectory.dir("generated/openmemoPlugins/java").get().asFile
     val file = out.resolve("com/openmemo/glasses/plugins/Plugins.kt")
     file.parentFile.mkdirs()
     val entries = dirs.joinToString(",\n        ") { pluginClass(it) }
@@ -135,12 +121,12 @@ fun writePluginRegistry(flavor: String, dirs: List<File>): File {
     return out
 }
 
-/** Merges plugin manifests (permissions + <application> children) into one flavor manifest. */
-fun writePluginManifest(flavor: String, dirs: List<File>): File {
+/** Merges plugin manifests (permissions + <application> children) into one manifest. */
+fun writePluginManifest(dirs: List<File>): File {
     val manifests = dirs.map { it.resolve("AndroidManifest.xml") }.filter { it.exists() }.map { it.readText() }
     val permissions = manifests.flatMap { Regex("<uses-permission[^>]*/>").findAll(it).map { m -> m.value }.toList() }
     val components = manifests.mapNotNull { Regex("<application[^>]*>(.*)</application>", RegexOption.DOT_MATCHES_ALL).find(it)?.groupValues?.get(1) }
-    val file = layout.buildDirectory.file("generated/openmemoPlugins/$flavor/AndroidManifest.xml").get().asFile
+    val file = layout.buildDirectory.file("generated/openmemoPlugins/AndroidManifest.xml").get().asFile
     file.parentFile.mkdirs()
     file.writeText(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +

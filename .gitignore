@@ -1,4 +1,4 @@
-# Private plugins (personal build only). Never committed; see docs/PLUGINS.md.
+# Private plugins, built into the app when present. Never committed; see docs/PLUGINS.md.
 local-plugins/
 
 # Build output

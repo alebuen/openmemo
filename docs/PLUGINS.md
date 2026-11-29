@@ -5,8 +5,8 @@ build and generates the plugin list (`Plugins.all`). There is nothing to registe
 
 | Folder | In git | In which build | Examples |
 |---|---|---|---|
-| `plugins/<name>/` | yes | every build (`standard` and `personal`) | `maps`, `news`, `spotify` |
-| `local-plugins/<name>/` | no (git-ignored) | only `personal` (exists only when this folder has a plugin) | `guitar` |
+| `plugins/<name>/` | yes | every build | `maps`, `news`, `spotify` |
+| `local-plugins/<name>/` | no (git-ignored) | every build on a machine that has the folder | `guitar` |
 
 ## Plugin folder
 
@@ -50,9 +50,7 @@ already resolved.
 ## Build
 
 ```sh
-./gradlew assembleStandardDebug      # plugins/ only - the deployable app
-./gradlew assemblePersonalDebug      # plugins/ + local-plugins/
-./gradlew testStandardDebugUnitTest testPersonalDebugUnitTest
+./gradlew testDebugUnitTest assembleDebug   # plugins/ + local-plugins/ (if present)
 ```
 
 ## Examples

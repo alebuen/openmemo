@@ -19,10 +19,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests and APK (standard build, no local plugins)
-        run: ./gradlew testStandardDebugUnitTest assembleStandardDebug --no-daemon
+      - name: Unit tests and APK (CI has no local-plugins/)
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
       - name: Rename APK
-        run: cp app/build/outputs/apk/standard/debug/app-standard-debug.apk OpenMemo-${GITHUB_REF_NAME//\//-}.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk OpenMemo-${GITHUB_REF_NAME//\//-}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: OpenMemo-apk

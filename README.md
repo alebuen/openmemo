@@ -284,7 +284,7 @@ them automatically.
 | Folder | In git | In which build |
 |---|---|---|
 | `plugins/<name>/` | yes | every build (Maps, News, Spotify) |
-| `local-plugins/<name>/` | no, git-ignored | your personal build only (`assemblePersonalDebug`) |
+| `local-plugins/<name>/` | no, git-ignored | every build on your machine, when the folder exists |
 
 A plugin is a folder with `plugin.properties` (`class=...`) and a Kotlin `object` implementing
 `OpenMemoPlugin`: a title, an icon, a Compose screen, and optional hooks for app start, notifications and
@@ -301,11 +301,11 @@ NDK 27.2.12479018 and CMake 3.22.1 (`sdkmanager "ndk;27.2.12479018" "cmake;3.22.
 whisper.cpp (pinned release) and compiles it.
 
 ```sh
-./gradlew testStandardDebugUnitTest assembleStandardDebug
-adb install -r app/build/outputs/apk/standard/debug/app-standard-debug.apk
+./gradlew testDebugUnitTest assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-With your own `local-plugins/`: `./gradlew assemblePersonalDebug`.
+Private plugins in `local-plugins/` are included automatically.
 
 **Releases:** GitHub Actions builds and tests every push. Pushing a `v*` tag (e.g. `git tag v0.2.0 && git push --tags`)
 publishes the APK on the Releases page.
@@ -370,7 +370,7 @@ Debug builds accept these broadcasts (`adb shell am broadcast -p com.openmemo.gl
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `./gradlew testStandardDebugUnitTest` before opening a PR.
+Issues and pull requests are welcome. Run `./gradlew testDebugUnitTest` before opening a PR.
 Features that send something to the glasses should be checked on real glasses; a lens screenshot in the PR
 helps (see [Developer tools](#developer-tools)).
 
