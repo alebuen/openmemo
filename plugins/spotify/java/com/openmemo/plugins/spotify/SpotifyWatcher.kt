@@ -2,11 +2,13 @@ package com.openmemo.plugins.spotify
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.util.Log
+import android.view.KeyEvent
 import com.openmemo.glasses.bluetooth.ConnectionState
 import com.openmemo.glasses.bluetooth.GlassesTransport
 import com.openmemo.glasses.service.MemoNotificationListener
@@ -67,6 +69,15 @@ class SpotifyWatcher(private val context: Context, private val transport: Glasse
     /** Runs a voice command and confirms it on the glasses (a new song also pops up by itself). */
     fun run(command: SpotifyCommand) {
         val controls = controller?.transportControls
+        if (controls == null && command == SpotifyCommand.PLAY) {
+            // Spotify isn't running: a media "play" key starts the last music app (as a headset button does).
+            val audio = context.getSystemService(AudioManager::class.java)
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
+            Log.i(TAG, "Spotify not running: sent a media play key")
+            showOnGlasses("Playing")
+            return
+        }
         if (controls == null) {
             showOnGlasses("Spotify isn't playing")
             return

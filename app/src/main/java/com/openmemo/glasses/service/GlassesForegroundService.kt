@@ -291,6 +291,13 @@ class GlassesForegroundService : Service() {
             }
             return
         }
+        // A music or recording command ("next", "pause") is never sent as a reply: the person may not have
+        // noticed that a message had just arrived and turned the long-press into a reply.
+        if (com.openmemo.glasses.ai.VoiceCommands.match(spoken) != null) {
+            Log.i("OpenMemoReply", "\"$spoken\" is a voice command, not a reply to ${target.title}")
+            app.assistant.onUtterance(spoken)
+            return
+        }
 
         // Allow saying a preset number ("1".."9") to pick from predefined quick replies
         val presetIdx = spoken.toIntOrNull()?.minus(1)
