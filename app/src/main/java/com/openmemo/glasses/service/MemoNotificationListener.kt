@@ -140,7 +140,7 @@ object NotificationBridge {
         latestPushedReplyTarget = null
         scope.launch {
             app.transport.sendAckTracked(MemoProtocol.clearAllNotifications(), waitAck = false)
-            app.transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+            app.transport.closeTextDisplay()
         }
     }
 

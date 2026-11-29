@@ -87,7 +87,7 @@ class AssistantController(
     private suspend fun run(command: VoiceCommand, spoken: String) {
         Log.i(TAG, "voice command ${command.name}")
         // A command is done once it runs: close the "Listening… / You: …" window on the glasses.
-        transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+        transport.closeTextDisplay()
         when (command) {
             VoiceCommand.START_MEETING -> {
                 recordings.startMeeting()

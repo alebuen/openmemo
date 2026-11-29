@@ -247,7 +247,7 @@ class VoiceAiEngine(
                     _state.value = VoiceAiState(partialTranscript = text)
                     endTurn()
                     if (text.isNotEmpty()) onTranscript(text)
-                    else if (fromGlassesButton) scope.launch { transport.showTextOnGlasses("Didn't catch that - try again", "AI", useNotificationChannel = false) }
+                    else if (fromGlassesButton) scope.launch { transport.showTextBriefly("Didn't catch that - try again", "AI") }
                 }
             }
         }
@@ -258,7 +258,7 @@ class VoiceAiEngine(
         _state.value = VoiceAiState(partialTranscript = text)
         endTurn()
         if (text.isNotEmpty()) onTranscript(text)
-        else if (fromGlassesButton) scope.launch { transport.showTextOnGlasses("Didn't catch that - try again", "AI", useNotificationChannel = false) }
+        else if (fromGlassesButton) scope.launch { transport.showTextBriefly("Didn't catch that - try again", "AI") }
     }
 
     private fun closeFeed() {
@@ -302,7 +302,7 @@ class VoiceAiEngine(
     private fun fail(message: String, showOnGlasses: Boolean) {
         _state.value = VoiceAiState(phase = VoiceAiPhase.ERROR, lastError = message)
         endTurn()
-        if (showOnGlasses) scope.launch { transport.showTextOnGlasses(message, "AI", useNotificationChannel = false) }
+        if (showOnGlasses) scope.launch { transport.showTextBriefly(message, "AI") }
     }
 
     /** Releases the recognizer and mic, then runs the turn-end callback once. Main thread. */

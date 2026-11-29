@@ -130,7 +130,7 @@ class ReplyPlayer(
         if (opening) {
             pageOpen = true
             val s = settingsStore.settings.value
-            transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+            transport.closeTextDisplay()
             transport.sendAckTracked(
                 MemoProtocol.teleprompterStart(
                     fontSize = 1, lineSpace = 1, mode = 1,

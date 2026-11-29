@@ -274,7 +274,7 @@ class GlassesForegroundService : Service() {
             scope.launch {
                 app.transport.showTextOnGlasses("Notification dismissed", "Notifs", useNotificationChannel = false)
                 delay(1800L)
-                app.transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+                app.transport.closeTextDisplay()
             }
             return
         }
@@ -301,7 +301,7 @@ class GlassesForegroundService : Service() {
                 app.transport.showTextOnGlasses("Reply failed", "Notifs", useNotificationChannel = false)
             }
             delay(2800L)
-            app.transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+            app.transport.closeTextDisplay()
         }
     }
 

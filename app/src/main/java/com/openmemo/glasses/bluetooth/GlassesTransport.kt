@@ -371,6 +371,25 @@ class GlassesTransport(
         scope.launch { sendAckTracked(pkg, waitAck = false) }
     }
 
+    /**
+     * Closes the live-text view and returns the glasses to their home screen. Closing live text alone
+     * (0x03/0x02) leaves the translation app open ("Raise head: bilingual/translation"); the Voice AI
+     * close (0x0C/0x28) then goes home. Verified with lens screenshots.
+     */
+    fun closeTextDisplay() {
+        scope.launch {
+            sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+            sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
+        }
+    }
+
+    /** Shows [text] in the live-text view for [holdMs], then returns the glasses home. */
+    suspend fun showTextBriefly(text: String, title: String, holdMs: Long = 3_000L) {
+        showTextOnGlasses(text, title, useNotificationChannel = false)
+        delay(holdMs)
+        closeTextDisplay()
+    }
+
     suspend fun sendAckTracked(
         pkg: DataPackage,
         waitAck: Boolean = true,

@@ -111,7 +111,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
         currentPage = startLine
         scope.launch {
             app.transport.ensureGlyphsForText(script.content)
-            app.transport.sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
+            app.transport.closeTextDisplay()
             app.transport.sendAckTracked(
                 MemoProtocol.teleprompterStart(
                     fontSize = 1, lineSpace = 1, mode = 1,
