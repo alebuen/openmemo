@@ -51,6 +51,8 @@ class VoiceAiEngine(
     private var recognizer: SpeechRecognizer? = null
     private var turnEnd: (() -> Unit)? = null
     private var feed: RecognizerAudioFeed? = null
+    /** Changes when a turn ends: delayed starts and retries of an ended turn must not run. */
+    private var turnId = 0
     /** Set to stop a cloud-provider recording in progress. */
     private var cloudCancel: AtomicBoolean? = null
     /** Languages whose recognizer rejected supplied audio (no offline pack); they use the phone mic. */
@@ -97,7 +99,9 @@ class VoiceAiEngine(
             if (!useCloud && settingsStore.settings.value.speechProvider !in setOf(SpeechProvider.PHONE, SpeechProvider.ON_DEVICE)) {
                 Log.w(TAG, "speech provider not usable now (not configured, or no background mic); using the phone recognizer")
             }
+            val turn = turnId
             mainHandler.postDelayed({
+                if (turn != turnId) return@postDelayed
                 if (useCloud) listenWithCloud(fromGlassesButton, onTranscript, testPcm)
                 else listen(fromGlassesButton, onTranscript, useGlassesMic = useGlassesMic, testPcm = testPcm)
             }, if (routedBtMic) 2800L else 0L)
@@ -159,6 +163,9 @@ class VoiceAiEngine(
         testPcm: ByteArray? = null
     ) {
         if (_state.value.phase != VoiceAiPhase.LISTENING) return
+        // Only one recognizer and mic feed at a time: an orphaned one keeps the mic busy for every app.
+        recognizer?.destroy()
+        closeFeed()
         val onDevice = settingsStore.settings.value.speechProvider == SpeechProvider.ON_DEVICE &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         val sr = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
@@ -210,14 +217,16 @@ class VoiceAiEngine(
                     sr.destroy()
                     recognizer = null
                     closeFeed()
-                    mainHandler.post { listen(fromGlassesButton, onTranscript, attempt, useGlassesMic = false) }
+                    val turn = turnId
+                    mainHandler.post { if (turn == turnId) listen(fromGlassesButton, onTranscript, attempt, useGlassesMic = false) }
                     return
                 }
                 if (error in RETRYABLE_ERRORS && attempt == 0) {
                     sr.destroy()
                     recognizer = null
                     closeFeed()
-                    mainHandler.postDelayed({ listen(fromGlassesButton, onTranscript, 1, useGlassesMic, testPcm) }, 300L)
+                    val turn = turnId
+                    mainHandler.postDelayed({ if (turn == turnId) listen(fromGlassesButton, onTranscript, 1, useGlassesMic, testPcm) }, 300L)
                     return
                 }
                 fail(msg, fromGlassesButton)
@@ -354,6 +363,7 @@ class VoiceAiEngine(
 
     /** Releases the recognizer and mic, then runs the turn-end callback once. Main thread. */
     private fun endTurn() {
+        turnId++
         recognizer?.let { runCatching { it.stopListening() }; it.destroy() }
         recognizer = null
         closeFeed()
