@@ -9,6 +9,8 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognizerIntent
 import android.util.Log
 import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -53,22 +55,30 @@ class RecognizerAudioFeed private constructor(
             }
             val (read, write) = ParcelFileDescriptor.createPipe()
             val stopped = AtomicBoolean(false)
+            // The recognizer can take seconds to start reading. Keep recording into memory meanwhile, so no audio
+            // is dropped (a full pipe would stall the reader and the mic would overrun), and let it catch up.
+            val chunks = LinkedBlockingQueue<ByteArray>()
             rec.startRecording()
-            thread(name = "glasses-mic-feed") {
+            thread(name = "glasses-mic-record") {
                 val buf = ByteArray(minBuf)
+                while (!stopped.get()) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n <= 0) break
+                    chunks.put(buf.copyOf(n))
+                }
+                rec.stop()
+                rec.release()
+            }
+            thread(name = "glasses-mic-feed") {
                 ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
                     try {
                         while (!stopped.get()) {
-                            val n = rec.read(buf, 0, buf.size)
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
+                            chunks.poll(200, TimeUnit.MILLISECONDS)?.let { out.write(it) }
                         }
                     } catch (e: IOException) {
                         // The recognizer closed its end (turn over).
                     }
                 }
-                rec.stop()
-                rec.release()
             }
             return RecognizerAudioFeed(read, stopped)
         }

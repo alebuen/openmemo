@@ -139,7 +139,8 @@ class VoiceAiEngine(
 
             override fun onError(error: Int) {
                 val msg = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH -> "No speech heard"
+                    // CLIENT: we stopped a session that heard no words (our time limit).
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_CLIENT -> "Didn't catch that - try again"
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out"
                     SpeechRecognizer.ERROR_AUDIO -> "Microphone error"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed"
