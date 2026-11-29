@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.data.SpeechProvider
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalUriHandler
 import com.openmemo.glasses.data.CommandMatcher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -296,6 +298,29 @@ private fun AiServiceSettings(app: OpenMemoApp) {
     CommandMatcherSettings(app)
 }
 
+/** OpenMemo doesn't ship EmbeddingGemma: Google requires each user to accept the Gemma terms and download it. */
+@Composable
+private fun GemmaModelInstructions() {
+    val uri = LocalUriHandler.current
+    Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Get the model (one time, about 180 MB)", color = TextPrimary, fontSize = 13.sp)
+        listOf(
+            "1. Open the model page below and sign in to Hugging Face (free account).",
+            "2. Accept Google's Gemma license on that page. Using the model means agreeing to the Gemma Terms of Use " +
+                "and its Prohibited Use Policy.",
+            "3. Under \"Files\", download embeddinggemma-300M_seq256_mixed-precision.tflite and sentencepiece.model.",
+            "4. Come back here, tap Import model files and pick both files."
+        ).forEach { Text(it, color = TextMuted, fontSize = 12.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { uri.openUri(GEMMA_MODEL_URL) }) { Text("Model page") }
+            TextButton(onClick = { uri.openUri(GEMMA_TERMS_URL) }) { Text("Gemma terms") }
+        }
+    }
+}
+
+private const val GEMMA_MODEL_URL = "https://huggingface.co/litert-community/embeddinggemma-300m"
+private const val GEMMA_TERMS_URL = "https://ai.google.dev/gemma/terms"
+
 @Composable
 private fun CommandMatcherSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
@@ -317,11 +342,8 @@ private fun CommandMatcherSettings(app: OpenMemoApp) {
             app.settingsStore.update { it.copy(commandMatcher = v) }
         }
         if (s.commandMatcher == CommandMatcher.GEMMA) {
-            Text(
-                if (installed) "Model installed." else "Model missing. From huggingface.co/litert-community/embeddinggemma-300m download " +
-                    "embeddinggemma-300M_seq256_mixed-precision.tflite and sentencepiece.model, then import both.",
-                color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)
-            )
+            if (installed) Text("Model installed.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+            else GemmaModelInstructions()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import model files") }
             }

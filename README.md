@@ -157,7 +157,10 @@ the AI instead. The actions are:
 - pause music
 - play music
 
-**Set up EmbeddingGemma** (one time, about 180 MB):
+**Set up EmbeddingGemma** (one time, about 180 MB). OpenMemo doesn't ship the model: Google requires each
+user to accept the Gemma license and download it themselves. Using it means agreeing to the
+[Gemma Terms of Use](https://ai.google.dev/gemma/terms) and the
+[Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy). The app shows the same steps:
 
 1. Open [huggingface.co/litert-community/embeddinggemma-300m](https://huggingface.co/litert-community/embeddinggemma-300m),
    sign in and accept Google's Gemma license.
