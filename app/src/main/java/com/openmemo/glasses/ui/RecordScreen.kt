@@ -136,6 +136,9 @@ private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
     var expanded by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf("") }
     val settings by app.settingsStore.settings.collectAsState()
+    val txStatus by app.transcriptions.status.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val pending by app.uploads.pending.collectAsState()
     val link by app.aiClient.status.collectAsState()
     val waiting = pending.count { it.recordingId == meta.id }
@@ -149,6 +152,8 @@ private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
                 )
             }
             when {
+                txStatus[meta.id] != null -> StatusChip(if (txStatus[meta.id]!!.startsWith("Transcription failed")) "Failed" else "Transcribing", WarnAmber)
+                meta.transcript != null -> StatusChip("Transcript ✓", HudGreen)
                 meta.summary != null -> StatusChip("Summary ✓", HudGreen)
                 waiting > 0 && meta.uploadError != null -> StatusChip("Retrying upload", DangerRed)
                 waiting > 0 && link.state != AiLinkState.ONLINE -> StatusChip("Waiting for AI service", WarnAmber)
@@ -159,11 +164,28 @@ private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
         }
         if (expanded) {
             Spacer(Modifier.height(8.dp))
-            Text(meta.summary ?: "No summary yet.", color = if (meta.summary != null) TextPrimary else TextMuted, fontSize = 14.sp)
+            txStatus[meta.id]?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
+            meta.summary?.let { Text(it, color = TextPrimary, fontSize = 14.sp) }
+            meta.transcript?.let { Text(it, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+            if (meta.summary == null && meta.transcript == null && txStatus[meta.id] == null) Text("No transcript yet.", color = TextMuted, fontSize = 14.sp)
             if (saved.isNotEmpty()) Text(saved, color = TextMuted, fontSize = 12.sp)
             meta.uploadError?.takeIf { waiting > 0 }?.let { Text("Last error: $it", color = DangerRed, fontSize = 12.sp) }
-            Row {
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow {
                 if (waiting > 0) TextButton(onClick = { app.uploads.kick() }) { Text("Retry now") }
+                val running = txStatus[meta.id]?.let { !it.startsWith("Transcription failed") && !it.startsWith("No audio") } == true
+                if (running) TextButton(onClick = { app.transcriptions.cancel(meta.id) }) { Text("Stop") }
+                else if (app.recordings.localParts(meta).isNotEmpty()) TextButton(onClick = { app.transcriptions.enqueue(meta) }) {
+                    Text(if (meta.transcript == null) "Transcribe" else "Again")
+                }
+                meta.transcript?.let { text ->
+                    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)) }) { Text("Copy") }
+                    TextButton(onClick = {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_SUBJECT, meta.title).putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        context.startActivity(android.content.Intent.createChooser(send, "Share transcript"))
+                    }) { Text("Share") }
+                }
                 if (app.recordings.localParts(meta).isNotEmpty()) TextButton(onClick = {
                     saved = runCatching { app.recordings.saveToPhone(meta) }.fold({ "Saved to $it" }, { "Couldn't save: ${it.message}" })
                 }) { Text("Save to phone") }

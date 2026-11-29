@@ -173,3 +173,26 @@ class CommandExamplesTest {
         }
     }
 }
+
+class TranscriptionTests {
+    @org.junit.Test
+    fun stereo48kBecomesMono16k() {
+        val frames = 4800 // 0.1 s at 48 kHz
+        val stereo = ShortArray(frames * 2) { i -> if (i % 2 == 0) 16384 else 0 }
+        val out = com.openmemo.glasses.transcription.AudioDecoder.toMono16k(stereo, 2, 48_000)
+        org.junit.Assert.assertEquals(1600, out.size)
+        org.junit.Assert.assertEquals(0.25f, out[100], 0.001f)
+    }
+
+    @org.junit.Test
+    fun recordingsAreSentWithTheirOwnFileNameAndType() {
+        val req = com.openmemo.glasses.ai.CloudSpeechToText.buildRequest(
+            com.openmemo.glasses.data.SpeechProvider.OPENAI, "", "k", "he", ByteArray(10),
+            fileName = "part001.m4a", mime = "audio/mp4", openAiModel = "gpt-4o-transcribe"
+        )
+        val buf = okio.Buffer().also { req.body!!.writeTo(it) }.readUtf8()
+        org.junit.Assert.assertTrue(buf.contains("filename=\"part001.m4a\""))
+        org.junit.Assert.assertTrue(buf.contains("gpt-4o-transcribe"))
+        org.junit.Assert.assertTrue(buf.contains("audio/mp4"))
+    }
+}

@@ -16,6 +16,7 @@ android {
         targetSdk = 34
         versionCode = 2
         versionName = "0.1.1"
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // Plugins are folders with plugin.properties (class=<object implementing OpenMemoPlugin>), java/,
@@ -63,6 +64,14 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildFeatures {

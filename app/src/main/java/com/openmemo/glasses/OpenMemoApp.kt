@@ -43,6 +43,8 @@ class OpenMemoApp : Application() {
         private set
     lateinit var uploads: UploadQueue
         private set
+    lateinit var transcriptions: com.openmemo.glasses.transcription.TranscriptionManager
+        private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
     lateinit var assistant: AssistantController
@@ -63,12 +65,15 @@ class OpenMemoApp : Application() {
         recordings = RecordingManager(this, settingsStore)
         uploads = UploadQueue(this, settingsStore, aiClient, recordings)
         commandClassifier = com.openmemo.glasses.ai.GemmaCommandClassifier(this)
+        transcriptions = com.openmemo.glasses.transcription.TranscriptionManager(
+            settingsStore, secretStore, recordings, com.openmemo.glasses.transcription.WhisperModels(this)
+        )
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
             kotlin.concurrent.thread(name = "gemma-warmup") { commandClassifier.warmUp() }
         }
         assistant = AssistantController(
             settingsStore, transport, voiceAi, aiClient, aiInbox,
-            ReplyPlayer(this, settingsStore, transport), recordings, uploads, commandClassifier
+            ReplyPlayer(this, settingsStore, transport), recordings, uploads, commandClassifier, transcriptions
         )
         aiClient.restart()
         Plugins.all.forEach { it.start(this) }

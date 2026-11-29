@@ -34,6 +34,7 @@ account. It adds features the official app doesn't have:
   - [News on the dashboard](#news-on-the-dashboard)
   - [Your own AI service](#your-own-ai-service)
   - [Recordings](#recordings)
+  - [Transcription (Hebrew and English)](#transcription-hebrew-and-english)
   - [Teleprompter](#teleprompter)
   - [Maps and Spotify](#maps-and-spotify)
   - [Glasses settings](#glasses-settings)
@@ -68,8 +69,8 @@ account. It adds features the official app doesn't have:
   - follows your voice
   - scrolls at a words-per-minute speed you set
   - turns pages with the phone's volume keys
-- **Meeting recording** from the glasses. Optional all-day recording is off by default. Recordings upload to
-  your own storage through your AI service.
+- **Meeting recording** from the glasses, **transcribed in Hebrew or English** on the phone (Whisper, offline)
+  or in the cloud (OpenAI, ElevenLabs, your own server). Optional all-day recording is off by default.
 - **Maps.** Start directions in Google Maps and every turn appears on the glasses' native navigation screen.
 - **Spotify.** See the current song, control playback, and get a pop-up on the glasses for each new song.
 - **Glasses controls:**
@@ -88,7 +89,8 @@ account. It adds features the official app doesn't have:
   phone and allow "Install unknown apps" for your browser or file manager.
 - **Or build it yourself:** see [Build from source](#build-from-source).
 
-Android 8.0 or newer is required; voice commands from the glasses mic need Android 13 or newer. OpenMemo was
+Android 8.0 or newer on a 64-bit (arm64) phone is required; voice commands from the glasses mic need Android 13
+or newer. OpenMemo was
 tested on a Pixel 9a with Android 16.
 
 ### 2. First run
@@ -205,16 +207,42 @@ acknowledged, so nothing is lost when the connection drops.
 
 - **Meetings:** say "record meeting" / "stop recording" after a long-press, or use the shortcuts panel.
 - **All-day recording** (off by default) and the **daily summary time**: Record tab.
-- Recordings are saved on the phone as AAC audio (`.m4a`), in parts.
-- **Transcription happens on your AI service**, not on the phone. With **Send to AI service for
-  transcription** on (Settings → Recordings), each part uploads through your service
-  (`recording.uploadUrl`, see the protocol) and is then removed from the phone; the summary comes back and
-  shows under the recording. Until the service is connected, parts wait on the phone.
-- **Raw recording only:** turn that switch off. Nothing is uploaded or transcribed and the audio stays on
-  the phone. Tap a recording → **Save to phone** to copy it to `Music/OpenMemo`, where file managers,
-  players and sharing apps see it.
+- Recordings are saved on the phone as AAC audio (`.m4a`), in parts. Tap a recording → **Save to phone** to
+  copy the audio to `Music/OpenMemo`, where file managers, players and sharing apps see it.
 - Settings → Recordings also chooses the microphone (glasses or phone; the phone mic is used when the
-  glasses' Bluetooth mic isn't available), the part length and Wi-Fi-only uploads.
+  glasses' Bluetooth mic isn't available) and the part length.
+
+### Transcription (Hebrew and English)
+
+**Settings → Recordings → Transcription.** A finished meeting is transcribed automatically (switchable), or
+tap a recording → **Transcribe**. The transcript shows under the recording, with **Copy** and **Share**, and
+is also saved as `transcript.txt` next to the audio.
+
+| Engine | Where | Notes |
+|---|---|---|
+| **On the phone (Whisper)** (default) | fully on the phone, offline | Runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Pick and download a model in **Models**. |
+| **Cloud or server** | OpenAI (`gpt-4o-transcribe`), ElevenLabs (Scribe) or any OpenAI-compatible server | Uses the keys and custom address from Settings → AI service → Speech to text. |
+
+- **Language:** Hebrew (default), English or detect.
+- **Send long recordings to the cloud:** with the phone engine, recordings over 15/30/60/120 minutes go to
+  the cloud provider instead (much faster for long meetings).
+- **Models** (Settings → Recordings → Models). Downloaded from Hugging Face inside the app; you can also add any
+  whisper.cpp (ggml) model by URL.
+
+  | Model | Download | Hebrew | Speed on a Pixel 9a |
+  |---|---|---|---|
+  | Whisper base | 60 MB | weak | ~2× faster than real time |
+  | Whisper small | 190 MB | fair | between base and turbo |
+  | **Whisper large-v3-turbo** (default) | 574 MB | very good | ~1.7× slower than real time (1 h of audio ≈ 1 h 40 min) |
+  | ivrit.ai Hebrew large-v3-turbo | 1.6 GB | best (tuned for Hebrew by [ivrit.ai](https://www.ivrit.ai)) | slower than turbo |
+
+  Measured on 18 s of Hebrew speech: turbo got it almost word for word; base made several spelling mistakes.
+  Phone transcription runs in the background and uses a lot of battery; long meetings are a good fit for the
+  cloud option.
+
+**Your AI service** (optional): **Upload to my AI service** sends each part through your service
+(`recording.uploadUrl`, see the protocol), which can return a summary that shows under the recording. Parts
+wait on the phone until the service is connected.
 
 ### Teleprompter
 
@@ -262,7 +290,9 @@ small examples to copy.
 
 ## Build from source
 
-Requirements: JDK 17 and the Android SDK (`ANDROID_HOME` set, or `sdk.dir` in `local.properties`).
+Requirements: JDK 17 and the Android SDK (`ANDROID_HOME` set, or `sdk.dir` in `local.properties`) with
+NDK 27.2.12479018 and CMake 3.22.1 (`sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"`). The first build downloads
+whisper.cpp (pinned release) and compiles it.
 
 ```sh
 ./gradlew testStandardDebugUnitTest assembleStandardDebug
@@ -281,6 +311,8 @@ app/src/main/java/com/openmemo/glasses/
   bluetooth/   SPP connection, framing, auto-reconnect, Bluetooth mic routing
   protocol/    Glasses commands (MemoProtocol), TLV codec, Hebrew glyph engine
   ai/          Speech to text, voice commands, EmbeddingGemma, AI service client, reply player
+  transcription/ Whisper models, audio decoding, recording transcription (phone or cloud)
+app/src/main/cpp/  JNI bridge to whisper.cpp
   service/     Foreground service, notifications, recording + uploads, calendar, screenshots
   ui/          Compose screens
 plugins/       Committed apps (maps, news, spotify)
@@ -299,6 +331,7 @@ Debug builds accept these broadcasts (`adb shell am broadcast -p com.openmemo.gl
 | `com.openmemo.glasses.DEBUG_CLASSIFY` | `--es text '...'` | Only logs which voice action EmbeddingGemma picks |
 | `com.openmemo.glasses.DEBUG_RECOGNIZE_WAV` | `--es path /sdcard/...wav` | Feeds a 16 kHz mono WAV to the recognizer, as if it came from the glasses mic |
 | `com.openmemo.glasses.DEBUG_SHORTCUT` | `--ei id 1` | As if a shortcuts-panel slot was picked |
+| `com.openmemo.glasses.DEBUG_TRANSCRIBE` | `--es id <recording> [--es model turbo] [--es engine PHONE\|CLOUD] [--es download <model>]` | Downloads a model or transcribes a recording now |
 | `com.openmemo.glasses.DEBUG_DASHBOARD` | `--ei type N --es json '[...]'` | Sends a raw dashboard card (`0x02/0x08`) |
 | `com.openmemo.glasses.DEBUG_AI_CONFIG` | `--es url … --es key …` or `--es speech_provider CUSTOM --es speech_url …` | Configures the AI service or speech provider |
 
@@ -314,6 +347,7 @@ Debug builds accept these broadcasts (`adb shell am broadcast -p com.openmemo.gl
 | `OpenMemoNews` | news |
 | `OpenMemoPrompter` | teleprompter voice follow |
 | `OpenMemoNav` | Maps |
+| `OpenMemoTranscribe`, `OpenMemoWhisper`, `OpenMemoModels` | transcription and model downloads |
 
 **Protocol reference:** [docs/PROTOCOL.md](docs/PROTOCOL.md).
 

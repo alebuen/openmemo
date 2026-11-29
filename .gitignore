@@ -25,3 +25,4 @@ private-notes/
 
 # Python caches
 __pycache__/
+app/.cxx/

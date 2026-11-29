@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.data.SpeechProvider
+import com.openmemo.glasses.transcription.ModelState
+import com.openmemo.glasses.data.TranscriptionEngine
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalUriHandler
 import com.openmemo.glasses.data.CommandMatcher
@@ -62,6 +64,7 @@ enum class SettingsPage(val title: String) {
     GLASSES("Glasses"),
     AI_SERVICE("AI service"),
     RECORDINGS("Recordings"),
+    WHISPER_MODELS("Transcription models"),
     NOTIFICATIONS("Notifications"),
     APP_LAYOUT("App layout"),
     ADVANCED("Advanced")
@@ -84,7 +87,8 @@ fun SettingsPageScreen(app: OpenMemoApp, page: SettingsPage, onOpen: (SettingsPa
                 SettingsPage.HOME -> SettingsHome(onOpen)
                 SettingsPage.GLASSES -> GlassesSettings(app)
                 SettingsPage.AI_SERVICE -> AiServiceSettings(app)
-                SettingsPage.RECORDINGS -> RecordingSettings(app)
+                SettingsPage.RECORDINGS -> RecordingSettings(app, onOpen)
+                SettingsPage.WHISPER_MODELS -> WhisperModelsScreen(app)
                 SettingsPage.APP_LAYOUT -> AppLayoutSettings(app)
                 SettingsPage.ADVANCED -> AdvancedSettings(app)
                 SettingsPage.NOTIFICATIONS -> Unit
@@ -441,16 +445,12 @@ private fun SpeechProviderSettings(app: OpenMemoApp) {
 }
 
 @Composable
-private fun RecordingSettings(app: OpenMemoApp) {
+private fun RecordingSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Unit) {
     val s by app.settingsStore.settings.collectAsState()
     val pending by app.uploads.pending.collectAsState()
+    TranscriptionSettings(app, onOpen)
+    SectionLabel("Recording")
     GroupCard {
-        SwitchRow(
-            "Send to AI service for transcription", s.uploadRecordings,
-            subtitle = if (s.uploadRecordings) "Uploaded through your AI service, then removed from the phone"
-            else "Raw audio only: recordings stay on the phone, nothing is transcribed"
-        ) { v -> app.settingsStore.update { it.copy(uploadRecordings = v) } }
-        RowDivider()
         ChoiceRow("Meeting microphone", listOf(true, false), s.meetingUseGlassesMic, label = { if (it) "Glasses mic" else "Phone mic" }) { v ->
             app.settingsStore.update { it.copy(meetingUseGlassesMic = v) }
         }
@@ -464,6 +464,12 @@ private fun RecordingSettings(app: OpenMemoApp) {
             app.settingsStore.update { it.copy(recorderChunkMinutes = v) }
         }
         RowDivider()
+        SwitchRow(
+            "Upload to my AI service", s.uploadRecordings,
+            subtitle = if (s.uploadRecordings) "Parts upload through your AI service (summaries come back from it)"
+            else "Off: audio stays on the phone"
+        ) { v -> app.settingsStore.update { it.copy(uploadRecordings = v) } }
+        RowDivider()
         SwitchRow("Upload on Wi-Fi only", s.uploadWifiOnly) { v ->
             app.settingsStore.update { it.copy(uploadWifiOnly = v) }
             app.uploads.kick()
@@ -471,6 +477,108 @@ private fun RecordingSettings(app: OpenMemoApp) {
         RowDivider()
         SettingRow("Waiting for upload", "Uploaded through your AI service to your storage") {
             Text("${pending.size} parts", color = TextMuted)
+        }
+    }
+}
+
+@Composable
+private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Unit) {
+    val s by app.settingsStore.settings.collectAsState()
+    val models by app.transcriptions.models.models.collectAsState()
+    val states by app.transcriptions.models.states.collectAsState()
+    val ready = models.filter { states[it.id] == ModelState.Ready }
+    SectionLabel("Transcription")
+    GroupCard {
+        ChoiceRow("Transcribe recordings", TranscriptionEngine.entries, s.transcriptionEngine, label = { it.label }) { v ->
+            app.settingsStore.update { it.copy(transcriptionEngine = v) }
+        }
+        RowDivider()
+        ChoiceRow("Language", listOf("he", "en", "auto"), s.transcriptionLanguage,
+            label = { when (it) { "he" -> "Hebrew"; "en" -> "English"; else -> "Detect" } }) { v ->
+            app.settingsStore.update { it.copy(transcriptionLanguage = v) }
+        }
+        if (s.transcriptionEngine == TranscriptionEngine.PHONE) {
+            RowDivider()
+            val current = models.firstOrNull { it.id == s.transcriptionModelId }
+            ChoiceRow(
+                "Model", ready.ifEmpty { listOfNotNull(current) }, current ?: models.first(), label = { it.name },
+                subtitle = if (current == null || states[current.id] != ModelState.Ready) "Not downloaded yet - open Models" else current.note
+            ) { v -> app.settingsStore.update { it.copy(transcriptionModelId = v.id) } }
+            RowDivider()
+            NavRow("Models", "Download Whisper models, or add your own", Icons.Default.Build) { onOpen(SettingsPage.WHISPER_MODELS) }
+            RowDivider()
+            ChoiceRow("Send long recordings to the cloud", listOf(0, 15, 30, 60, 120), s.cloudForLongerThanMin,
+                label = { if (it == 0) "Never" else "Over $it min" },
+                subtitle = "Uses the cloud provider below; faster for long meetings") { v ->
+                app.settingsStore.update { it.copy(cloudForLongerThanMin = v) }
+            }
+        }
+        if (s.transcriptionEngine == TranscriptionEngine.CLOUD || s.cloudForLongerThanMin > 0) {
+            RowDivider()
+            ChoiceRow("Cloud provider", listOf(SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS, SpeechProvider.CUSTOM), s.transcriptionCloud,
+                label = { it.label }, subtitle = "Keys and the custom address: Settings → AI service → Speech to text") { v ->
+                app.settingsStore.update { it.copy(transcriptionCloud = v) }
+            }
+        }
+        if (s.transcriptionEngine != TranscriptionEngine.OFF) {
+            RowDivider()
+            SwitchRow("Transcribe when a meeting ends", s.autoTranscribe) { v -> app.settingsStore.update { it.copy(autoTranscribe = v) } }
+        }
+    }
+}
+
+@Composable
+private fun WhisperModelsScreen(app: OpenMemoApp) {
+    val manager = app.transcriptions.models
+    val s by app.settingsStore.settings.collectAsState()
+    val models by manager.models.collectAsState()
+    val states by manager.states.collectAsState()
+    Text(
+        "Whisper models run fully on the phone. Bigger models are more accurate (especially for Hebrew) but slower. " +
+            "Downloads come from Hugging Face; use Wi-Fi.",
+        color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+    )
+    GroupCard {
+        models.forEachIndexed { i, model ->
+            if (i > 0) RowDivider()
+            val state = states[model.id] ?: ModelState.Missing
+            Column(Modifier.padding(vertical = 8.dp)) {
+                Text(model.name + if (s.transcriptionModelId == model.id) "  ✓ in use" else "", color = TextPrimary, fontSize = 15.sp)
+                Text((if (model.sizeMb > 0) "${model.sizeMb} MB · " else "") + model.note, color = TextMuted, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when (state) {
+                        is ModelState.Downloading -> {
+                            Text("Downloading ${state.percent}%", color = TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { manager.cancel(model) }) { Text("Cancel") }
+                        }
+                        ModelState.Ready -> {
+                            Spacer(Modifier.weight(1f))
+                            if (s.transcriptionModelId != model.id) TextButton(onClick = {
+                                app.settingsStore.update { it.copy(transcriptionModelId = model.id) }
+                            }) { Text("Use") }
+                            TextButton(onClick = { manager.delete(model) }) { Text("Delete", color = DangerRed) }
+                        }
+                        else -> {
+                            Text((state as? ModelState.Failed)?.message.orEmpty(), color = DangerRed, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { manager.download(model); app.settingsStore.update { it.copy(transcriptionModelId = model.id) } }) { Text("Download") }
+                        }
+                    }
+                    if (model.custom) TextButton(onClick = { manager.removeCustom(model) }) { Text("Remove") }
+                }
+            }
+        }
+    }
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    SectionLabel("Add a model")
+    GroupCard {
+        OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(url, { url = it.trim() }, singleLine = true, label = { Text("Download address of a ggml .bin model") }, modifier = Modifier.fillMaxWidth())
+        Text("Any whisper.cpp (ggml) model works, e.g. from huggingface.co/ggerganov/whisper.cpp or a fine-tuned model in ggml format.",
+            color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+        Row {
+            Spacer(Modifier.weight(1f))
+            Button(enabled = url.startsWith("https://"), onClick = { manager.addCustom(name, url); name = ""; url = "" }) { Text("Add") }
         }
     }
 }

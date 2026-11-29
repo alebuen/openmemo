@@ -1,0 +1,132 @@
+package com.openmemo.glasses.transcription
+
+import android.util.Log
+import com.openmemo.glasses.ai.CloudSpeechToText
+import com.openmemo.glasses.data.SecretStore
+import com.openmemo.glasses.data.SettingsStore
+import com.openmemo.glasses.data.SpeechProvider
+import com.openmemo.glasses.data.TranscriptionEngine
+import com.openmemo.glasses.service.RecordingManager
+import com.openmemo.glasses.service.RecordingMeta
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Turns recordings into text, one at a time: with a Whisper model on the phone, or by sending each
+ * recording part to OpenAI, ElevenLabs or an OpenAI-compatible server. Long recordings can go to the
+ * cloud even when the phone engine is chosen.
+ */
+class TranscriptionManager(
+    private val settingsStore: SettingsStore,
+    private val secrets: SecretStore,
+    private val recordings: RecordingManager,
+    val models: WhisperModels
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val queue = Channel<String>(Channel.UNLIMITED)
+    private var cancelCurrent: AtomicBoolean? = null
+    /** CPU threads for Whisper (debug builds can change it to measure). */
+    var threads = DEFAULT_THREADS
+
+    private val _status = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Recording id -> progress or error text, while queued, running or failed. */
+    val status: StateFlow<Map<String, String>> = _status.asStateFlow()
+
+    init {
+        scope.launch { for (id in queue) runJob(id) }
+    }
+
+    fun enqueue(meta: RecordingMeta) {
+        if (_status.value[meta.id]?.startsWith("Transcribing") == true) return
+        setStatus(meta.id, "Waiting to transcribe")
+        queue.trySend(meta.id)
+    }
+
+    fun cancel(recordingId: String) {
+        cancelCurrent?.set(true)
+        setStatus(recordingId, null)
+    }
+
+    private fun runJob(id: String) {
+        val meta = recordings.recordings.value.firstOrNull { it.id == id } ?: return setStatus(id, null)
+        val parts = recordings.localParts(meta)
+        if (parts.isEmpty()) return setStatus(id, "No audio on the phone to transcribe")
+        val s = settingsStore.settings.value
+        val longEnoughForCloud = s.cloudForLongerThanMin > 0 && meta.durationMs > s.cloudForLongerThanMin * 60_000L
+        val useCloud = s.transcriptionEngine == TranscriptionEngine.CLOUD || longEnoughForCloud
+        val cancel = AtomicBoolean(false).also { cancelCurrent = it }
+        val started = System.currentTimeMillis()
+        runCatching { if (useCloud) cloud(id, parts, s.transcriptionCloud, s.transcriptionLanguage) else phone(id, parts, s.transcriptionModelId, s.transcriptionLanguage, cancel) }
+            .onSuccess { text ->
+                if (cancel.get()) return setStatus(id, null)
+                recordings.attachTranscript(id, text.ifBlank { "(no speech found)" })
+                setStatus(id, null)
+                Log.i(TAG, "$id transcribed (${if (useCloud) s.transcriptionCloud else s.transcriptionModelId}) in ${(System.currentTimeMillis() - started) / 1000}s")
+            }
+            .onFailure { e ->
+                Log.w(TAG, "$id transcription failed: ${e.message}")
+                setStatus(id, "Transcription failed: ${e.message}")
+            }
+    }
+
+    private fun phone(id: String, parts: List<File>, modelId: String, language: String, cancel: AtomicBoolean): String {
+        val model = models.find(modelId) ?: error("Choose a model in Settings → Recordings")
+        check(models.isReady(modelId)) { "Download the ${model.name} model first (Settings → Recordings → Models)" }
+        setStatus(id, "Loading ${model.name}…")
+        val loadStart = System.currentTimeMillis()
+        val ctx = WhisperNative.init(models.file(model).absolutePath)
+        Log.i(TAG, "loaded ${model.id} in ${System.currentTimeMillis() - loadStart} ms")
+        check(ctx != 0L) { "Couldn't load ${model.name}" }
+        try {
+            var offsetSec = 0
+            return parts.mapIndexed { i, part ->
+                val samples = AudioDecoder.decode(part)
+                val listener = object : WhisperNative.Listener {
+                    override fun onProgress(percent: Int) = setStatus(id, "Transcribing part ${i + 1}/${parts.size} · $percent%")
+                    override fun isCancelled() = cancel.get()
+                }
+                setStatus(id, "Transcribing part ${i + 1}/${parts.size} · 0%")
+                val partStart = System.currentTimeMillis()
+                val bytes = WhisperNative.transcribe(ctx, samples, if (language == "auto") "" else language, threads, offsetSec, listener)
+                    ?: error(if (cancel.get()) "Cancelled" else "Whisper failed")
+                Log.i(TAG, "part ${i + 1}: ${samples.size / AudioDecoder.SAMPLE_RATE}s audio in ${System.currentTimeMillis() - partStart} ms ($threads threads)")
+                offsetSec += samples.size / AudioDecoder.SAMPLE_RATE
+                String(bytes, Charsets.UTF_8)
+            }.joinToString("")
+        } finally {
+            WhisperNative.free(ctx)
+        }
+    }
+
+    private fun cloud(id: String, parts: List<File>, provider: SpeechProvider, language: String): String {
+        val s = settingsStore.settings.value
+        val key = secrets.speechApiKey(provider)
+        check(provider == SpeechProvider.CUSTOM || key.isNotEmpty()) { "Add your ${provider.label} key in Settings → AI service → Speech to text" }
+        check(provider != SpeechProvider.CUSTOM || s.speechCustomUrl.isNotBlank()) { "Set the custom server address in Settings → AI service → Speech to text" }
+        return parts.mapIndexed { i, part ->
+            setStatus(id, "Sending part ${i + 1}/${parts.size} to ${provider.label}…")
+            val text = CloudSpeechToText.transcribe(
+                provider, s.speechCustomUrl, key, language, part.readBytes(),
+                fileName = part.name, mime = "audio/mp4", openAiModel = "gpt-4o-transcribe"
+            )
+            if (parts.size > 1) "— Part ${i + 1} —\n$text\n" else text
+        }.joinToString("\n")
+    }
+
+    private fun setStatus(id: String, text: String?) {
+        _status.value = if (text == null) _status.value - id else _status.value + (id to text)
+    }
+
+    private companion object {
+        const val TAG = "OpenMemoTranscribe"
+        const val DEFAULT_THREADS = 4
+    }
+}

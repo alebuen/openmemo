@@ -1,5 +1,6 @@
 package com.openmemo.glasses.service
 
+import com.openmemo.glasses.data.TranscriptionEngine
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -139,7 +140,8 @@ class UploadQueue(
         val ids = JSONObject().put("recordingId", p.recordingId).put("part", p.part)
         aiClient.sendEvent("recording.uploaded", JSONObject(ids.toString()).put("lastPart", p.lastPart))
         aiClient.request("recording.confirm", ids)
-        audio.delete()
+        // Keep the audio when the phone transcribes recordings itself (it may not have done so yet).
+        if (settingsStore.settings.value.transcriptionEngine == TranscriptionEngine.OFF) audio.delete()
         Log.i(TAG, "uploaded ${p.recordingId} part ${p.part}")
     }
 

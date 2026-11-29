@@ -29,7 +29,8 @@ class AssistantController(
     private val player: ReplyPlayer,
     private val recordings: RecordingManager,
     private val uploads: UploadQueue,
-    private val commands: GemmaCommandClassifier
+    private val commands: GemmaCommandClassifier,
+    private val transcriptions: com.openmemo.glasses.transcription.TranscriptionManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -37,7 +38,10 @@ class AssistantController(
         client.onEvent = ::onServiceEvent
         client.onServiceRequest = ::onServiceRequest
         recordings.onPartFinished = { meta, file, part, last, durationMs ->
-            if (settingsStore.settings.value.uploadRecordings) uploads.enqueue(meta, file, part, last, durationMs)
+            val s = settingsStore.settings.value
+            if (s.uploadRecordings) uploads.enqueue(meta, file, part, last, durationMs)
+            // A finished meeting is transcribed right away (all-day audio only on request).
+            if (last && s.autoTranscribe && s.transcriptionEngine != com.openmemo.glasses.data.TranscriptionEngine.OFF) transcriptions.enqueue(meta)
         }
         scope.launch {
             client.status.collect { if (it.state == AiLinkState.ONLINE) uploads.kick() }

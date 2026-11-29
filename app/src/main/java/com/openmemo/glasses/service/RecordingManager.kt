@@ -36,7 +36,8 @@ data class RecordingMeta(
     val finished: Boolean = false,
     val uploadedParts: Int = 0,
     val uploadError: String? = null,
-    val summary: String? = null
+    val summary: String? = null,
+    val transcript: String? = null
 )
 
 data class ActiveRecording(
@@ -119,6 +120,12 @@ class RecordingManager(
 
     fun attachSummary(recordingId: String, summary: String) =
         updateMeta(recordingId) { it.copy(summary = summary) }
+
+    /** Saves the transcript in the recording's metadata and as transcript.txt next to the audio. */
+    fun attachTranscript(recordingId: String, transcript: String) {
+        File(File(rootDir, recordingId), "transcript.txt").writeText(transcript)
+        updateMeta(recordingId) { it.copy(transcript = transcript) }
+    }
 
     fun markPartUploaded(recordingId: String) =
         updateMeta(recordingId) { it.copy(uploadedParts = it.uploadedParts + 1, uploadError = null) }
@@ -309,7 +316,7 @@ class RecordingManager(
     private fun toJson(m: RecordingMeta) = JSONObject()
         .put("id", m.id).put("kind", m.kind.name).put("title", m.title).put("startedAtMs", m.startedAtMs)
         .put("durationMs", m.durationMs).put("partCount", m.partCount).put("finished", m.finished)
-        .put("uploadedParts", m.uploadedParts).put("uploadError", m.uploadError).put("summary", m.summary)
+        .put("uploadedParts", m.uploadedParts).put("uploadError", m.uploadError).put("summary", m.summary).put("transcript", m.transcript)
 
     private fun fromJson(o: JSONObject) = RecordingMeta(
         id = o.getString("id"),
@@ -322,7 +329,8 @@ class RecordingManager(
         finished = o.optBoolean("finished") || RecordingKind.valueOf(o.getString("kind")) == RecordingKind.MEETING,
         uploadedParts = o.optInt("uploadedParts"),
         uploadError = o.optString("uploadError").takeIf { o.has("uploadError") && it.isNotEmpty() },
-        summary = o.optString("summary").takeIf { o.has("summary") && it.isNotEmpty() }
+        summary = o.optString("summary").takeIf { o.has("summary") && it.isNotEmpty() },
+        transcript = o.optString("transcript").takeIf { o.has("transcript") && it.isNotEmpty() }
     )
 
     companion object {

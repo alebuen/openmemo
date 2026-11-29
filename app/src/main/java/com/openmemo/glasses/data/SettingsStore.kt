@@ -45,6 +45,13 @@ enum class CommandMatcher(val label: String) {
     GEMMA("EmbeddingGemma on the phone")
 }
 
+/** Who turns recordings into text: nobody, a Whisper model on the phone, or a cloud/server provider. */
+enum class TranscriptionEngine(val label: String) {
+    OFF("Off"),
+    PHONE("On the phone (Whisper)"),
+    CLOUD("Cloud or server")
+}
+
 /** What OpenMemo does when you long-press the glasses temple button (RX 0x0C/0x20). */
 enum class LongPressAction(val label: String) {
     ASK_AI("Ask AI (say \"record meeting\" to record)"),
@@ -167,6 +174,14 @@ data class AppSettings(
     val uploadWifiOnly: Boolean = true,
     /** Off: recordings stay on the phone as raw audio and are never sent for transcription. */
     val uploadRecordings: Boolean = true,
+    val transcriptionEngine: TranscriptionEngine = TranscriptionEngine.PHONE,
+    val transcriptionModelId: String = "turbo",
+    /** OPENAI, ELEVENLABS or CUSTOM; keys and the custom address are shared with Speech to text. */
+    val transcriptionCloud: SpeechProvider = SpeechProvider.OPENAI,
+    /** With the phone engine, recordings longer than this go to [transcriptionCloud]; 0 = never. */
+    val cloudForLongerThanMin: Int = 0,
+    val transcriptionLanguage: String = "he",
+    val autoTranscribe: Boolean = true,
 
     // Device-level display (applied by the glasses to every screen)
     val deviceBrightness: Int = 7,
@@ -268,6 +283,12 @@ class SettingsStore(context: Context) {
             speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
             speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
             uploadRecordings = prefs.getBoolean("rec_upload", d.uploadRecordings),
+            transcriptionEngine = TranscriptionEngine.entries.firstOrNull { it.name == prefs.getString("tx_engine", null) } ?: d.transcriptionEngine,
+            transcriptionModelId = prefs.getString("tx_model", d.transcriptionModelId) ?: d.transcriptionModelId,
+            transcriptionCloud = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("tx_cloud", null) } ?: d.transcriptionCloud,
+            cloudForLongerThanMin = prefs.getInt("tx_cloud_after_min", d.cloudForLongerThanMin),
+            transcriptionLanguage = prefs.getString("tx_lang", d.transcriptionLanguage) ?: d.transcriptionLanguage,
+            autoTranscribe = prefs.getBoolean("tx_auto", d.autoTranscribe),
             commandMatcher = CommandMatcher.entries.firstOrNull { it.name == prefs.getString("cmd_matcher", null) } ?: d.commandMatcher,
             disabledVoiceCommands = prefs.getStringSet("cmd_disabled", null).orEmpty()
                 .mapNotNull { n -> com.openmemo.glasses.ai.VoiceCommand.entries.firstOrNull { it.name == n } }.toSet(),
@@ -341,6 +362,12 @@ class SettingsStore(context: Context) {
             putString("stt_custom_url", s.speechCustomUrl)
             putString("cmd_matcher", s.commandMatcher.name)
             putBoolean("rec_upload", s.uploadRecordings)
+            putString("tx_engine", s.transcriptionEngine.name)
+            putString("tx_model", s.transcriptionModelId)
+            putString("tx_cloud", s.transcriptionCloud.name)
+            putInt("tx_cloud_after_min", s.cloudForLongerThanMin)
+            putString("tx_lang", s.transcriptionLanguage)
+            putBoolean("tx_auto", s.autoTranscribe)
             putStringSet("cmd_disabled", s.disabledVoiceCommands.map { it.name }.toSet())
             putInt("rec_chunk_min", s.recorderChunkMinutes)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)

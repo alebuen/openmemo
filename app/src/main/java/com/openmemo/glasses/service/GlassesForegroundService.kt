@@ -89,6 +89,14 @@ class GlassesForegroundService : Service() {
                     )
                     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { app.transport.sendAckTracked(pkg, waitAck = true, timeoutMs = 2000L) }
                 }
+                "com.openmemo.glasses.DEBUG_TRANSCRIBE" -> if (isDebuggable()) {
+                    // --es id <recording id> [--es model <id>] [--es engine PHONE|CLOUD]: transcribe now.
+                    if (intent.hasExtra("threads")) app.transcriptions.threads = intent.getIntExtra("threads", 4)
+                    intent.getStringExtra("model")?.let { m -> app.settingsStore.update { it.copy(transcriptionModelId = m) } }
+                    intent.getStringExtra("engine")?.let { e -> app.settingsStore.update { it.copy(transcriptionEngine = com.openmemo.glasses.data.TranscriptionEngine.valueOf(e)) } }
+                    intent.getStringExtra("download")?.let { m -> app.transcriptions.models.find(m)?.let(app.transcriptions.models::download) }
+                    intent.getStringExtra("id")?.let { id -> app.recordings.recordings.value.firstOrNull { it.id == id }?.let(app.transcriptions::enqueue) }
+                }
                 "com.openmemo.glasses.DEBUG_CLASSIFY" -> if (isDebuggable()) {
                     val text = intent.getStringExtra("text").orEmpty()
                     kotlin.concurrent.thread { app.commandClassifier.classify(text) } // logs the result, runs nothing
@@ -123,6 +131,7 @@ class GlassesForegroundService : Service() {
                 addAction(ACTION_DEBUG_UTTERANCE)
                 addAction("com.openmemo.glasses.DEBUG_CLASSIFY")
                 addAction("com.openmemo.glasses.DEBUG_DASHBOARD")
+                addAction("com.openmemo.glasses.DEBUG_TRANSCRIBE")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)
                 addAction(ACTION_DEBUG_RECOGNIZE_WAV)

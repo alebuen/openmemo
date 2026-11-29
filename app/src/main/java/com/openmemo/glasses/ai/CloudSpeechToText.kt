@@ -14,14 +14,17 @@ import java.util.concurrent.TimeUnit
 object CloudSpeechToText {
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS) // a 10-minute recording part can take a while
         .build()
 
     /** Builds the HTTP request; [language] is a tag like "en-US" or "auto". */
-    fun buildRequest(provider: SpeechProvider, customUrl: String, apiKey: String, language: String, wav: ByteArray): Request {
+    fun buildRequest(
+        provider: SpeechProvider, customUrl: String, apiKey: String, language: String, audio: ByteArray,
+        fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe"
+    ): Request {
         val lang = if (language == "auto") "" else language.substringBefore('-')
         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("file", fileName, audio.toRequestBody(mime.toMediaType()))
         val request = Request.Builder()
         when (provider) {
             SpeechProvider.ELEVENLABS -> {
@@ -30,7 +33,7 @@ object CloudSpeechToText {
                 request.url("https://api.elevenlabs.io/v1/speech-to-text").header("xi-api-key", apiKey)
             }
             SpeechProvider.OPENAI, SpeechProvider.CUSTOM -> {
-                form.addFormDataPart("model", if (provider == SpeechProvider.OPENAI) "gpt-4o-mini-transcribe" else "whisper-1")
+                form.addFormDataPart("model", if (provider == SpeechProvider.OPENAI) openAiModel else "whisper-1")
                 if (lang.isNotEmpty()) form.addFormDataPart("language", lang)
                 request.url(if (provider == SpeechProvider.OPENAI) "https://api.openai.com/v1/audio/transcriptions" else transcriptionsUrl(customUrl))
                 if (apiKey.isNotEmpty()) request.header("Authorization", "Bearer $apiKey")
@@ -47,8 +50,11 @@ object CloudSpeechToText {
     }
 
     /** Blocking call; run off the main thread. Returns the recognized text. */
-    fun transcribe(provider: SpeechProvider, customUrl: String, apiKey: String, language: String, wav: ByteArray): String {
-        http.newCall(buildRequest(provider, customUrl, apiKey, language, wav)).execute().use { res ->
+    fun transcribe(
+        provider: SpeechProvider, customUrl: String, apiKey: String, language: String, audio: ByteArray,
+        fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe"
+    ): String {
+        http.newCall(buildRequest(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel)).execute().use { res ->
             val body = res.body?.string().orEmpty()
             if (!res.isSuccessful) throw IOException("speech service HTTP ${res.code}")
             return JSONObject(body).optString("text").trim()
