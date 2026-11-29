@@ -505,7 +505,7 @@ class GlassesTransport(
                 MemoProtocol.sendNotification(
                     id = (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
                     appName = shapedTitle,
-                    title = shapedTitle,
+                    title = "", // the glasses print "appName title" as the header: show the name once
                     content = shapedText,
                     packageName = "com.openmemo.glasses"
                 ),
