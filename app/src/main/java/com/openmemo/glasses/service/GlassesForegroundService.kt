@@ -80,6 +80,15 @@ class GlassesForegroundService : Service() {
                 ACTION_DEBUG_SHORTCUT -> if (isDebuggable()) handleShortcut(app, intent.getIntExtra("id", -1))
                 ACTION_DEBUG_LONG_PRESS -> if (isDebuggable()) handleGlassesLongPress(app)
                 // Recognizes a 16 kHz mono 16-bit WAV through the same audio-feed path (no speaking needed).
+                "com.openmemo.glasses.DEBUG_RAW" -> if (isDebuggable()) {
+                    // --ei svc N --ei cmd N [--ei int8 N] [--es str S]: send any frame; replies show in OpenMemoProto.
+                    val fields = listOfNotNull(
+                        intent.takeIf { it.hasExtra("int8") }?.let { com.openmemo.glasses.protocol.TlvField.int8(it.getIntExtra("int8", 0)) },
+                        intent.getStringExtra("str")?.let { com.openmemo.glasses.protocol.TlvField.string(it) }
+                    )
+                    val pkg = com.openmemo.glasses.protocol.DataPackage(intent.getIntExtra("svc", 0), intent.getIntExtra("cmd", 0), fields)
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { app.transport.sendAckTracked(pkg, waitAck = true, timeoutMs = 3000L) }
+                }
                 "com.openmemo.glasses.DEBUG_DASHBOARD" -> if (isDebuggable()) {
                     // Probe dashboard cards: 0x02/0x08 with an INT8 card type and a JSON list.
                     val pkg = com.openmemo.glasses.protocol.DataPackage(
@@ -131,6 +140,7 @@ class GlassesForegroundService : Service() {
                 addAction(ACTION_DEBUG_UTTERANCE)
                 addAction("com.openmemo.glasses.DEBUG_CLASSIFY")
                 addAction("com.openmemo.glasses.DEBUG_DASHBOARD")
+                addAction("com.openmemo.glasses.DEBUG_RAW")
                 addAction("com.openmemo.glasses.DEBUG_TRANSCRIBE")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)

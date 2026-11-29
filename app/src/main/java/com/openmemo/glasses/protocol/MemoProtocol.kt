@@ -478,6 +478,22 @@ object MemoProtocol {
         }
         return DataPackage(SVC_TERMINAL, 0x11, listOf(TlvField.json(json.toString())))
     }
+
+    // --- Second device (service 0x09): the glasses can be connected to two hosts, e.g. a phone and a laptop for audio ---
+
+    private const val SVC_MULTI_DEVICE = 0x09
+
+    /** Allow a second device (audio) at the same time: 0x09/0x01 INT8 1/0. **verified (ACK)** */
+    fun setSecondDeviceAllowed(allowed: Boolean) = DataPackage(SVC_MULTI_DEVICE, 0x01, listOf(TlvField.int8(if (allowed) 1 else 0)))
+
+    /** Query: reply is INT8 1/0 (second device allowed). **verified** */
+    fun querySecondDeviceAllowed() = DataPackage(SVC_MULTI_DEVICE, 0x02, emptyList())
+
+    /** Query: reply is JSON [{"mac","n" (name),"sta" (1 = connected),"cod"}] of the devices the glasses know. **verified** */
+    fun queryPairedDevices() = DataPackage(SVC_MULTI_DEVICE, 0x03, emptyList())
+
+    /** Makes the glasses forget one device: 0x09/0x06 STRING mac. */
+    fun forgetPairedDevice(mac: String) = DataPackage(SVC_MULTI_DEVICE, 0x06, listOf(TlvField.string(mac)))
 }
 
 data class GlyphUploadEntry(

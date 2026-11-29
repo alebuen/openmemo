@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.data.SpeechProvider
+import com.openmemo.glasses.bluetooth.ConnectionState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
 import com.openmemo.glasses.transcription.ModelState
 import com.openmemo.glasses.data.TranscriptionEngine
@@ -151,6 +153,56 @@ private fun ApplyResult(apply: GlassesApply) {
     Text(text, color = color, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
 }
 
+private data class KnownDevice(val mac: String, val name: String, val connected: Boolean)
+
+/** Second device for audio (e.g. a laptop) next to the phone, and the devices the glasses remember. */
+@Composable
+private fun SecondDeviceSettings(app: OpenMemoApp) {
+    val link by app.transport.status.collectAsState()
+    val scope = rememberCoroutineScope()
+    var allowed by remember { mutableStateOf<Boolean?>(null) }
+    var devices by remember { mutableStateOf<List<KnownDevice>>(emptyList()) }
+    var forget by remember { mutableStateOf<KnownDevice?>(null) }
+    suspend fun reload() {
+        allowed = app.transport.sendAckTracked(MemoProtocol.querySecondDeviceAllowed())?.bodyFields?.firstOrNull()?.asUint8()?.let { it == 1 }
+        val json = app.transport.sendAckTracked(MemoProtocol.queryPairedDevices())?.bodyFields?.firstOrNull()?.asUtf8()
+        devices = json?.let { org.json.JSONArray(it) }?.let { arr ->
+            (0 until arr.length()).map { i -> arr.getJSONObject(i).let { KnownDevice(it.getString("mac"), it.optString("n"), it.optInt("sta") == 1) } }
+        }.orEmpty()
+    }
+    LaunchedEffect(link.state) { if (link.state == ConnectionState.CONNECTED) reload() }
+    if (link.state != ConnectionState.CONNECTED) return
+    SectionLabel("Second device")
+    GroupCard {
+        SwitchRow(
+            "Allow a second device for audio", allowed == true, enabled = allowed != null,
+            subtitle = "Pair a laptop or tablet too: it uses the glasses' speakers and mic while this phone keeps the display"
+        ) { on -> scope.launch { app.transport.sendAckTracked(MemoProtocol.setSecondDeviceAllowed(on)); reload() } }
+        devices.forEach { d ->
+            RowDivider()
+            SettingRow(d.name.ifBlank { d.mac }, (if (d.connected) "Connected · " else "Not connected · ") + d.mac, onClick = { forget = d }) {
+                Text("Forget", color = DangerRed, fontSize = 13.sp)
+            }
+        }
+    }
+    Text(
+        "To add the second device, open its Bluetooth settings and pair MemoMind One while this phone stays connected.",
+        color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)
+    )
+    forget?.let { d ->
+        AlertDialog(
+            onDismissRequest = { forget = null },
+            title = { Text("Forget ${d.name.ifBlank { d.mac }}?") },
+            text = { Text("The glasses forget this device; it has to be paired again to connect.") },
+            confirmButton = { TextButton(onClick = {
+                forget = null
+                scope.launch { app.transport.sendAckTracked(MemoProtocol.forgetPairedDevice(d.mac)); reload() }
+            }) { Text("Forget", color = DangerRed) } },
+            dismissButton = { TextButton(onClick = { forget = null }) { Text("Cancel") } }
+        )
+    }
+}
+
 @Composable
 private fun PairingSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
@@ -173,6 +225,7 @@ private fun PairingSettings(app: OpenMemoApp) {
         }) {}
         if (result.isNotEmpty()) Text(result, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
     }
+    SecondDeviceSettings(app)
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Unpair glasses?") },

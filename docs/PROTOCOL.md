@@ -46,6 +46,7 @@ Most commands are acknowledged with a reply on the same service/command/eventId 
 | `0x04` | Teleprompter (8 rows x 36 chars, redrawn in place, fixed focus box on rows 3–5) |
 | `0x05` | Notifications |
 | `0x06` | Navigation |
+| `0x09` | Second device |
 | `0x0C` | Voice AI (native assistant UI) |
 
 ## Commands
@@ -113,6 +114,15 @@ entry dated 1970. Clear everything with `0x02 / 0x08` (slot 2, `[]`).
 - **Images:** 4-bit grey from the green channel, 2 pixels per byte with the first pixel in the high nibble, then a raw LZ4 block. The screen shows "Map is loading…" until both images arrive.
 - **`id` (maneuver icon):** 1 straight, 2 left, 6 slight left, 15 right, 19 slight right, 28 keep left, 30 keep right, 32 U-turn, 46 arrive, 55 ferry.
 - **`rc`:** the screen prints it as "Enter `rc`", so send a road name.
+
+### Second device (`0x09`)
+
+| Cmd | Payload | Meaning |
+|---|---|---|
+| `0x01` | Int8 1/0 | Allow a second connected device (audio) **ACK verified** |
+| `0x02` | – | Query; reply Int8 1/0 **verified** |
+| `0x03` | – | Query; reply JSON `[{"mac","n","sta","cod"}]` (name, `sta` 1 = connected) **verified** |
+| `0x06` | String mac | Forget that device |
 
 ### Voice AI (`0x0C`)
 

@@ -266,6 +266,10 @@ The current line always sits in the glasses' fixed focus box.
 Settings → Glasses:
 - **Pairing:** the paired glasses, **Unpair glasses** (to use them with another phone, or pair them again: OpenMemo
   disconnects and removes the Bluetooth pairing, like the official app's unpair) and a shortcut to Bluetooth settings.
+- **Second device:** the glasses can stay connected to this phone and a second device (e.g. a Mac) at the same
+  time. Turn on **Allow a second device for audio**, then pair *MemoMind One* from the other device's Bluetooth
+  settings: it uses the glasses' speakers and mic, the phone keeps the display. The list shows the devices the
+  glasses remember, with **Forget**.
 - **Shortcuts panel:** which 3 actions it offers (Ask AI, Record meeting, media, volume, brightness).
 - **Temple button:** what the long-press does (talk to the AI and voice commands, meeting recording, or next page).
 - **Display:** brightness, auto brightness, image height and distance (live preview on the lens) and
