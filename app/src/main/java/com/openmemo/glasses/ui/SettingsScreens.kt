@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.data.SpeechProvider
+import androidx.compose.material3.AlertDialog
 import com.openmemo.glasses.transcription.ModelState
 import com.openmemo.glasses.data.TranscriptionEngine
 import androidx.compose.material3.TextButton
@@ -151,11 +152,48 @@ private fun ApplyResult(apply: GlassesApply) {
 }
 
 @Composable
+private fun PairingSettings(app: OpenMemoApp) {
+    val s by app.settingsStore.settings.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    SectionLabel("Pairing")
+    GroupCard {
+        SettingRow(
+            if (s.lastDeviceAddress.isEmpty()) "No glasses paired" else s.lastDeviceName,
+            if (s.lastDeviceAddress.isEmpty()) "Pair in Android Bluetooth settings, then Connect on Home" else s.lastDeviceAddress
+        ) {}
+        if (s.lastDeviceAddress.isNotEmpty()) {
+            RowDivider()
+            SettingRow("Unpair glasses", "Use the glasses with another phone, or pair them again", onClick = { confirm = true }) {}
+        }
+        RowDivider()
+        SettingRow("Bluetooth settings", "Pair new glasses", onClick = {
+            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+        }) {}
+        if (result.isNotEmpty()) Text(result, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Unpair glasses?") },
+        text = { Text("OpenMemo disconnects and this phone forgets the glasses. Then pair them with the other phone " +
+            "from its Bluetooth settings (put the glasses in pairing mode if they don't show up).") },
+        confirmButton = { TextButton(onClick = {
+            confirm = false
+            result = if (app.transport.forgetGlasses()) "Unpaired. The glasses can now pair with another phone."
+            else "Disconnected, but Android didn't remove the pairing. Remove MemoMind One in Bluetooth settings."
+        }) { Text("Unpair", color = DangerRed) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+    )
+}
+
+@Composable
 private fun GlassesSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
     val panelApply = rememberGlassesApply(app)
     val displayApply = rememberGlassesApply(app)
 
+    PairingSettings(app)
     SectionLabel("Shortcuts panel")
     GroupCard {
         listOf("Left", "Middle", "Right").forEachIndexed { slot, name ->

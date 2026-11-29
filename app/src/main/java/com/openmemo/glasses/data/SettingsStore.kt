@@ -45,6 +45,10 @@ enum class CommandMatcher(val label: String) {
     GEMMA("EmbeddingGemma on the phone")
 }
 
+object AppSettingsDefaults {
+    const val DEVICE_NAME = "MemoMind One"
+}
+
 /** Who turns recordings into text: nobody, a Whisper model on the phone, or a cloud/server provider. */
 enum class TranscriptionEngine(val label: String) {
     OFF("Off"),
@@ -79,7 +83,7 @@ data class TeleprompterScript(
 data class AppSettings(
     // Device & Connection
     val lastDeviceAddress: String = "",
-    val lastDeviceName: String = "MemoMind One",
+    val lastDeviceName: String = AppSettingsDefaults.DEVICE_NAME,
     val autoReconnect: Boolean = true,
 
     // Display & Hardware

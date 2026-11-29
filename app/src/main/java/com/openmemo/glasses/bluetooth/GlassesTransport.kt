@@ -265,6 +265,25 @@ class GlassesTransport(
         scope.launch { disconnectInternal("user requested") }
     }
 
+    /**
+     * Unpairs the glasses from this phone, as the official app's unpair does: disconnect, remove the Bluetooth
+     * bond and forget the saved device. The glasses can then be paired with another phone (or again with this one).
+     * Returns false if Android refused to remove the bond (then remove it in Bluetooth settings).
+     */
+    @SuppressLint("MissingPermission")
+    fun forgetGlasses(): Boolean {
+        val address = settingsStore.settings.value.lastDeviceAddress
+        disconnect()
+        settingsStore.update { it.copy(lastDeviceAddress = "", lastDeviceName = com.openmemo.glasses.data.AppSettingsDefaults.DEVICE_NAME) }
+        if (address.isEmpty()) return true
+        val device = adapter()!!.getRemoteDevice(address)
+        // removeBond() is hidden API; the official app calls it the same way (reflection).
+        val removed = runCatching { device.javaClass.getMethod("removeBond").invoke(device) as Boolean }
+            .onFailure { log("SYS", "removeBond failed: ${it.message}") }.getOrDefault(false)
+        log("SYS", "Forgot glasses $address (bond removed: $removed)")
+        return removed
+    }
+
     private fun disconnectInternal(reason: String) {
         heartbeatJob?.cancel()
         heartbeatJob = null
