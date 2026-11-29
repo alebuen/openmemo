@@ -78,6 +78,7 @@ Shortcut ids: 0 Ask AI, 1 Recorder, 2 Teleprompter, 3 Translate, 4 Play/pause, 5
 |---|---|---|
 | `0x01` | Int8 | Clock style |
 | `0x08` | Int8 slot + JSON `[{"id","ti","ts","c"}]` | Calendar events (≤ 15); slot 2 + `[]` clears notifications **verified** |
+| `0x08` | Int8 `6` + JSON `[{"c","id","src","t"}]` + Int8 `1` | News card: headline, positive id, source, time; the official app sends ≤ 3 **ACK verified** |
 
 ### Live text (`0x03`)
 

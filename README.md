@@ -36,6 +36,9 @@ can add yourself.
   panel. Optional all-day recording (off by default). Recordings upload to your own storage through your
   AI service for transcription and summaries.
 - **Maps.** Start directions in Google Maps and every turn appears on the glasses' native navigation screen.
+- **News.** Your own headlines on the glasses dashboard from RSS: AI, tech and finance sources out of the box
+  (TechCrunch, The Verge, OpenAI, Hacker News, Ars Technica, CNBC, Bloomberg, MarketWatch), Bluesky accounts,
+  or any feed you add.
 - **Spotify.** See the current song, control playback, and get a pop-up on the glasses for each new song.
 - **Glasses controls:**
   - choose the 3 shortcuts-panel slots (Ask AI, Record meeting, media, volume, brightness)
@@ -114,7 +117,7 @@ them automatically.
 
 | Folder | In git | In which build |
 |---|---|---|
-| `plugins/<name>/` | yes | every build (Maps, Spotify) |
+| `plugins/<name>/` | yes | every build (Maps, News, Spotify) |
 | `local-plugins/<name>/` | no, git-ignored | your personal build only (`assemblePersonalDebug`) |
 
 A plugin is a folder with `plugin.properties` (`class=...`) and a Kotlin `object` implementing
@@ -145,7 +148,7 @@ app/src/main/java/com/openmemo/glasses/
   ai/          Speech-to-text, AI service client, reply queue/player, teleprompter voice follower
   service/     Foreground service, notifications, recording + uploads, calendar, screenshots
   ui/          Compose screens
-plugins/       Committed apps (maps, spotify)
+plugins/       Committed apps (maps, news, spotify)
 tools/         Mock AI service, self-hosted Whisper server
 docs/          Protocol, AI service protocol, plugins guide
 ```
