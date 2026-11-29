@@ -123,6 +123,8 @@ class GlassesTransport(
     val events: SharedFlow<GlassesEvent> = _events.asSharedFlow()
 
     companion object {
+        /** How long after our last line the live-text view is assumed to be still open. */
+        const val LIVE_TEXT_REUSE_MS = 15_000L
         // Primary & fallback SPP UUIDs observed in MemoMind One SDP + the official MemoMind app
         val CANDIDATE_UUIDS: List<UUID> = listOf(
             UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"), // Standard Classic SPP
@@ -386,6 +388,7 @@ class GlassesTransport(
      * close (0x0C/0x28) then goes home. Verified with lens screenshots.
      */
     fun closeTextDisplay() {
+        liveTextTitle = null
         scope.launch {
             sendAckTracked(MemoProtocol.closeLiveTextDisplay(), waitAck = false)
             sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
@@ -512,11 +515,29 @@ class GlassesTransport(
             val lines = HebrewGlyphEngine.wrapAndShapeLines(text, cfg.teleCharsPerLine, cfg.visualRtlOrder)
             val top = lines.getOrElse(0) { shapedText }
             val bottom = lines.drop(1).joinToString(" ")
-            sendAckTracked(MemoProtocol.openLiveTextDisplay(shapedTitle), waitAck = true, timeoutMs = 1500L)
-            delay(60L)
+            // Opening the live-text view (the glasses' translation app) shows its loading screen for a moment:
+            // open it once and only replace the lines while it is still open with the same title. The glasses
+            // may close it on their own after a while, so after a quiet spell it is opened again.
+            val reuse = liveTextShowing && liveTextTitle == shapedTitle
+            liveTextAtMs = System.currentTimeMillis()
+            if (!reuse) {
+                liveTextTitle = shapedTitle
+                sendAckTracked(MemoProtocol.openLiveTextDisplay(shapedTitle), waitAck = true, timeoutMs = 1500L)
+                delay(60L)
+            }
             sendAckTracked(MemoProtocol.sendLiveTextLines(listOf(top, bottom)), waitAck = true, timeoutMs = 1500L)
         }
     }
+
+    /** Title of the live-text view we opened and haven't closed yet (null: not open). */
+    @Volatile
+    private var liveTextTitle: String? = null
+
+    @Volatile
+    private var liveTextAtMs = 0L
+
+    /** True while our live-text view is open. */
+    val liveTextShowing: Boolean get() = liveTextTitle != null && System.currentTimeMillis() - liveTextAtMs < LIVE_TEXT_REUSE_MS
 
     /** Set when the user changes a display setting, so the glasses' echo doesn't fight the slider. */
     @Volatile

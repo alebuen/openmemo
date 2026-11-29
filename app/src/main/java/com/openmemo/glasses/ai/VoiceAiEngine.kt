@@ -134,7 +134,7 @@ class VoiceAiEngine(
      * shows our text; [GlassesTransport.closeTextDisplay] returns home afterwards.
      */
     private suspend fun showListening(fromGlassesButton: Boolean, header: String, hint: String?) {
-        if (fromGlassesButton) transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
+        if (fromGlassesButton && !transport.liveTextShowing) transport.sendAckTracked(MemoProtocol.voiceAiClose(), waitAck = false)
         transport.showTextOnGlasses(hint ?: "Listening…", header, useNotificationChannel = false)
     }
 
