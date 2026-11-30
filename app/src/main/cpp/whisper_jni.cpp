@@ -8,6 +8,8 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 
 namespace {
+// Segments Whisper rates likelier silence than speech are dropped.
+constexpr float NO_SPEECH_MAX = 0.6f;
 struct ProgressTarget {
     JNIEnv *env;
     jobject listener;
@@ -71,6 +73,7 @@ Java_com_openmemo_glasses_transcription_WhisperNative_transcribe(
     params.language = lang_copy.empty() ? "auto" : lang_copy.c_str();
     params.n_threads = threads;
     params.no_context = true;
+    params.suppress_nst = true; // no "[music]"-style tokens
     params.progress_callback = on_progress;
     params.progress_callback_user_data = &target;
     params.abort_callback = should_abort;
@@ -86,9 +89,16 @@ Java_com_openmemo_glasses_transcription_WhisperNative_transcribe(
     }
     std::string out;
     const int segments = whisper_full_n_segments(ctx);
+    // All-day audio is mostly quiet: Whisper then invents phrases ("תודה רבה") and repeats a line over and
+    // over. Keep only segments it thinks hold speech, and drop a line identical to the one before.
+    std::string previous;
     for (int i = 0; i < segments; ++i) {
+        if (whisper_full_get_segment_no_speech_prob(ctx, i) > NO_SPEECH_MAX) continue;
+        std::string text = whisper_full_get_segment_text(ctx, i);
+        if (text == previous) continue;
+        previous = text;
         int64_t start = whisper_full_get_segment_t0(ctx, i) + (int64_t) offset_sec * 100;
-        out += "[" + timestamp(start) + "] " + whisper_full_get_segment_text(ctx, i) + "\n";
+        out += "[" + timestamp(start) + "] " + text + "\n";
     }
     jbyteArray bytes = env->NewByteArray((jsize) out.size());
     env->SetByteArrayRegion(bytes, 0, (jsize) out.size(), reinterpret_cast<const jbyte *>(out.data()));
