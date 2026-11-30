@@ -15,7 +15,7 @@ import kotlinx.coroutines.tasks.await
  * screen covers every scope that is switched on (see [scopes]); Google remembers it, so later token
  * requests are silent. Needs an Android OAuth client for this app (docs/GOOGLE_DRIVE.md).
  */
-class GoogleAccess(context: Context) {
+class GoogleAccess(context: Context, val ownApp: OwnGoogleApp) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("google_access", Context.MODE_PRIVATE)
 
@@ -30,7 +30,11 @@ class GoogleAccess(context: Context) {
     fun setGmailEnabled(on: Boolean) {
         prefs.edit().putBoolean("gmail", on).apply()
         _gmailEnabled.value = on
+        if (on && ownApp.state.value.configured) ownApp.signOut() // its sign-in has to include Gmail now
     }
+
+    /** The scopes as Google's URLs, for the browser sign-in with the user's own app. */
+    fun scopeUrls(): List<String> = scopes().map { it.scopeUri }
 
     /** Scopes Drive backup and (when on) Gmail need. Adding one asks the user again, once. */
     private fun scopes(): List<Scope> = buildList {
@@ -43,6 +47,8 @@ class GoogleAccess(context: Context) {
      * screen is queued in [needsConsent].
      */
     suspend fun token(interactive: Boolean): String? {
+        // The user's own Google app: browser sign-in once (Settings → Storage), then silent refreshes.
+        if (ownApp.state.value.configured) return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ownApp.token() }
         val result = Identity.getAuthorizationClient(appContext)
             .authorize(AuthorizationRequest.builder().setRequestedScopes(scopes()).build()).await()
         val token = result.accessToken

@@ -5,6 +5,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ fun StorageSettings(app: OpenMemoApp) {
             }
         }
     }
+    OwnGoogleAppSettings(app)
     SectionLabel("Gmail")
     Text(
         "Lets the AI search and read your email, label, archive and move mail to the trash, and write emails. " +
@@ -76,6 +78,43 @@ fun StorageSettings(app: OpenMemoApp) {
         SwitchRow("Let the AI use my Gmail", gmailOn, subtitle = if (gmailOn) "On · full access to your mailbox" else "Off") { on ->
             app.googleAccess.setGmailEnabled(on)
             if (on) app.driveSync.syncNow() // asks Google for the extra permission once
+        }
+    }
+}
+
+/**
+ * Which Google app signs in: OpenMemo's (the phone's account picker) or the user's own "Desktop app" OAuth
+ * client from their Google Cloud project (README → Google account).
+ */
+@Composable
+private fun OwnGoogleAppSettings(app: OpenMemoApp) {
+    val own = app.googleAccess.ownApp
+    val st by own.state.collectAsState()
+    var id by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(own.clientId) }
+    var secret by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    SectionLabel("Google app")
+    GroupCard {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+            Text(
+                if (!st.configured) "OpenMemo's app · sign in with this phone's Google account"
+                else if (st.signedIn) "Your own app · signed in" else "Your own app · not signed in yet",
+                color = TextPrimary, fontSize = 14.sp
+            )
+            Text("To use your own Google Cloud project instead, create an OAuth client of type \"Desktop app\" there " +
+                "and paste its ID and secret (README → Google account).", color = TextMuted, fontSize = 12.sp)
+            androidx.compose.material3.OutlinedTextField(id, { id = it }, singleLine = true, label = { Text("Client ID") },
+                modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedTextField(secret, { secret = it }, singleLine = true,
+                label = { Text(if (st.configured) "Client secret (saved, type to replace)" else "Client secret") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            st.error?.let { Text(it, color = DangerRed, fontSize = 12.sp) }
+            androidx.compose.foundation.layout.Row {
+                if (st.configured) TextButton(onClick = { own.clear(); id = "" }) { Text("Use OpenMemo's", color = TextMuted) }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                TextButton(enabled = id.isNotBlank() && secret.isNotBlank(), onClick = { own.configure(id, secret); secret = "" }) { Text("Save") }
+                if (st.configured && !st.signedIn) androidx.compose.material3.Button(enabled = !st.busy,
+                    onClick = { own.signIn(app.googleAccess.scopeUrls()) }) { Text(if (st.busy) "Waiting…" else "Sign in") }
+            }
         }
     }
 }

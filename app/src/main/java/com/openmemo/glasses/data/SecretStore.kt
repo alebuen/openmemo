@@ -24,6 +24,11 @@ class SecretStore(context: Context) {
     fun setSpeechApiKey(provider: SpeechProvider, value: String) =
         prefs.edit().putString("stt_key_${provider.name}", value.trim()).apply()
 
+    /** Sign-in with the user's own Google app (storage/OwnGoogleApp.kt): client secret and refresh token. */
+    fun googleSecret(name: String): String = prefs.getString("google_$name", "").orEmpty()
+
+    fun setGoogleSecret(name: String, value: String) = prefs.edit().putString("google_$name", value).apply()
+
     private companion object {
         const val KEY_AI_API_KEY = "ai_api_key"
     }

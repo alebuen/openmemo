@@ -35,6 +35,8 @@ account. It adds features the official app doesn't have:
   - [Your own AI service](#your-own-ai-service)
   - [Recordings](#recordings)
   - [Transcription (Hebrew and English)](#transcription-hebrew-and-english)
+  - [My day and the memory AI](#my-day-and-the-memory-ai)
+  - [Google account: Drive and Gmail](#google-account-drive-and-gmail)
   - [Teleprompter](#teleprompter)
   - [Maps and Spotify](#maps-and-spotify)
   - [Glasses settings](#glasses-settings)
@@ -249,6 +251,52 @@ is also saved as `transcript.txt` next to the audio.
 **Your AI service** (optional): **Upload to my AI service** sends each part through your service
 (`recording.uploadUrl`, see the protocol), which can return a summary that shows under the recording. Parts
 wait on the phone until the service is connected.
+
+### My day and the memory AI
+
+With an OpenAI key (Settings → Recordings), the **My day** tab shows:
+- a summary of the day, your tasks, the people you met, and questions that fill the gaps;
+- a timeline of meetings and conversations, where you can set the people, add details and mark what matters.
+
+The ask bar on My day is a memory agent. It runs on the phone, and its tools work on your files:
+- search and read your days' notes, summaries, timelines and transcripts;
+- keep its own notes;
+- remember facts in **About me** (Settings → About me: work, family, people, places);
+- check your calendar;
+- with Google connected, search Drive and use Gmail.
+
+The thinking is done by OpenAI with your key.
+
+### Google account: Drive and Gmail
+
+Settings → Storage:
+- **Back up to Google Drive** keeps your memory files and recordings in an `OpenMemo` folder in Drive. The phone
+  frees space after a week, but only once Drive has a copy. The app sees only the files it created there. Edits
+  you make to those files in Drive come back to the phone.
+- **Let the AI use my Gmail**: search, read, label, archive and trash mail, and write emails. An email the AI
+  writes waits on My day until you tap **Send**. Nothing is deleted for good.
+
+Google has to know the app that signs in. Use one of these two ways:
+
+**A. OpenMemo's app (the phone's account picker).** Works when the APK is signed with the key registered in the
+project's Google Cloud app. To use the same flow with your own build and project, register it as described in
+[docs/GOOGLE_DRIVE.md](docs/GOOGLE_DRIVE.md) (Android OAuth client: package name + your signing SHA-1).
+
+**B. Your own Google app, set in the app (no rebuild).**
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or pick a project.
+2. Enable the **Google Drive API**, and the **Gmail API** if you want email.
+3. Google Auth Platform → **Audience**: while it's in Testing, add your Google account as a test user.
+4. **Data access** → add the scopes `.../auth/drive.file`, plus `https://mail.google.com/` for Gmail.
+5. **Clients** → Create client → type **Desktop app**. Copy the client ID and the client secret.
+6. In OpenMemo: Settings → Storage → **Google app**. Paste both, tap **Save**, then **Sign in**. Google's page
+   opens in the browser; after you allow access it says "Signed in", and you go back to the app.
+
+Notes for B:
+- Google meant Desktop clients for computers. On the phone the sign-in comes back to the app itself
+  (`http://127.0.0.1`).
+- While the project is in Testing, Google ends the sign-in after 7 days; the app then asks you to sign in again.
+- Switching Gmail on later asks you to sign in once more, so the sign-in covers it.
+- Tap **Use OpenMemo's** to go back to A.
 
 ### Teleprompter
 

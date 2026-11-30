@@ -78,7 +78,7 @@ class OpenMemoApp : Application() {
         )
         aboutMe = com.openmemo.glasses.ai.AboutMe(this) // before any AI request, which includes these facts
         val dataRoot = getExternalFilesDir(null) ?: filesDir // about-me.json, recordings/, notes/
-        googleAccess = com.openmemo.glasses.storage.GoogleAccess(this)
+        googleAccess = com.openmemo.glasses.storage.GoogleAccess(this, com.openmemo.glasses.storage.OwnGoogleApp(this, secretStore))
         val gmail = com.openmemo.glasses.storage.GmailClient(googleAccess)
         pendingMail = com.openmemo.glasses.storage.PendingMail(this, gmail)
         driveSync = com.openmemo.glasses.storage.DriveSync(this, dataRoot, googleAccess)
