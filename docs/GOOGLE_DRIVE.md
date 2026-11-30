@@ -5,8 +5,11 @@ Google Drive, with the Google account already on the phone (`storage/DriveSync.k
 
 - `about-me.json`, and per day / meeting / call: `notes.md`, `digest.json`, `answers.json`, `tasks-done.json`,
   `timeline.json`, `transcript.txt`; the AI's own notes under `notes/`. Audio stays on the phone.
-- One-way (phone → Drive), every 30 minutes and on "Sync now". Only changed files are uploaded
-  (`drive-index.json` in the app's private files keeps each file's Drive id).
+- Every 30 minutes and on "Sync now". Only changed files are uploaded (`drive-index.json` in the app's private
+  files keeps each file's Drive id and modified time).
+- Two-way for these files: a file edited in Drive replaces the phone's copy at the next sync (if both changed, the
+  phone's copy wins); a file deleted on the phone (the AI deleting a note, old raw transcripts) goes to Drive's trash.
+  Files added to the folder by hand aren't seen: `drive.file` only covers files the app created.
 - Scope `drive.file`: the app sees only the files it created.
 
 ## One-time Google Cloud setup

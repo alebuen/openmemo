@@ -35,7 +35,8 @@ data class DriveSyncState(
 /**
  * Copies the user's text data (About me, each day's notes, digest, timeline, transcript, the AI's files) to an
  * "OpenMemo" folder in their Google Drive, with the Google account already on the phone. Uses the drive.file
- * scope: the app sees only files it created. One-way backup, phone → Drive; audio stays on the phone.
+ * scope: the app sees only files it created. Two-way for those files: edits made in Drive come back to the phone
+ * (where the memory agent works), files deleted on the phone go to Drive's trash. Audio stays on the phone.
  * Needs an Android OAuth client for this app (package + signing SHA-1) in a Google Cloud project with the
  * Drive API on (docs/GOOGLE_DRIVE.md).
  */
@@ -79,7 +80,7 @@ class DriveSync(private val context: Context, private val root: File, private va
             return@withLock
         }
         _state.value = _state.value.copy(connected = true, syncing = true, error = null)
-        val result = runCatching { upload(token) }
+        val result = runCatching { pull(token); upload(token) }
         val now = System.currentTimeMillis()
         result.onSuccess { count ->
             prefs.edit().putLong("last_sync", now).apply()
@@ -91,22 +92,68 @@ class DriveSync(private val context: Context, private val root: File, private va
 
     // --- upload ------------------------------------------------------------------------------------
 
-    /** Uploads text files that changed since their last upload. Returns how many were uploaded. */
+    /**
+     * Uploads text files that changed since their last sync, and moves to Drive's trash the copies of files
+     * deleted on the phone (the AI deleting a note). Returns how many files were uploaded.
+     */
     private fun upload(token: String): Int {
         val index = index()
         val folders = HashMap<String, String>() // relative folder path -> Drive folder id
         var uploaded = 0
+        val present = mutableSetOf<String>()
         for (file in syncedFiles()) {
             val rel = file.relativeTo(root).path
+            present += rel
             val known = index.optJSONObject(rel)
             if (known != null && known.getLong("modified") >= file.lastModified()) continue
             val parent = folderId(token, file.parentFile!!.relativeTo(root).path, folders)
-            val id = putFile(token, file, parent, known?.getString("id"))
-            index.put(rel, JSONObject().put("id", id).put("modified", file.lastModified()))
+            val remote = putFile(token, file, parent, known?.getString("id"))
+            index.put(rel, JSONObject().put("id", remote.getString("id")).put("modified", file.lastModified())
+                .put("remote", remote.getString("modifiedTime")))
             indexFile.writeText(index.toString())
             uploaded++
         }
+        for (rel in index.keys().asSequence().toList() - present) {
+            call(Request.Builder().url("$API/files/${index.getJSONObject(rel).getString("id")}?fields=id")
+                .patch(JSONObject().put("trashed", true).toString().toRequestBody(JSON)), token)
+            index.remove(rel)
+            indexFile.writeText(index.toString())
+        }
         return uploaded
+    }
+
+    /**
+     * Brings back edits made in Drive to the app's files (drive.file sees only those): every file changed in Drive
+     * since the last pull replaces the phone's copy, unless the phone's copy changed too - then the phone wins.
+     */
+    private fun pull(token: String) {
+        val index = index()
+        val byId = index.keys().asSequence().associateBy { index.getJSONObject(it).getString("id") }
+        if (byId.isEmpty()) return
+        val since = prefs.getString("pulled_since", null)
+        val startedAt = java.time.Instant.now().minusSeconds(60).toString()
+        val q = "mimeType != 'application/vnd.google-apps.folder' and trashed = false" + (since?.let { " and modifiedTime > '$it'" } ?: "")
+        var pageToken: String? = null
+        do {
+            val res = JSONObject(call(Request.Builder().url("$API/files?q=${java.net.URLEncoder.encode(q, "UTF-8")}" +
+                "&fields=nextPageToken,files(id,modifiedTime)&pageSize=200" + (pageToken?.let { "&pageToken=$it" } ?: "")).get(), token))
+            val files = res.optJSONArray("files") ?: org.json.JSONArray()
+            for (i in 0 until files.length()) {
+                val f = files.getJSONObject(i)
+                val rel = byId[f.getString("id")] ?: continue
+                val entry = index.getJSONObject(rel)
+                if (entry.optString("remote") == f.getString("modifiedTime")) continue // our own upload
+                val local = File(root, rel)
+                if (local.exists() && local.lastModified() > entry.getLong("modified")) continue // edited on both: the phone wins
+                local.parentFile!!.mkdirs()
+                local.writeText(call(Request.Builder().url("$API/files/${f.getString("id")}?alt=media").get(), token))
+                entry.put("modified", local.lastModified()).put("remote", f.getString("modifiedTime"))
+                indexFile.writeText(index.toString())
+                Log.i(TAG, "took $rel from Google Drive")
+            }
+            pageToken = res.optString("nextPageToken").ifEmpty { null }
+        } while (pageToken != null)
+        prefs.edit().putString("pulled_since", startedAt).apply()
     }
 
     /** Text the AI and the user wrote: notes, digests, timelines, transcripts, About me, the AI's files. No audio. */
@@ -135,17 +182,17 @@ class DriveSync(private val context: Context, private val root: File, private va
         return id
     }
 
-    /** Creates or replaces one file (multipart upload). Returns its Drive id. */
-    private fun putFile(token: String, file: File, parent: String, existingId: String?): String {
+    /** Creates or replaces one file (multipart upload). Returns its Drive id and modifiedTime. */
+    private fun putFile(token: String, file: File, parent: String, existingId: String?): JSONObject {
         val meta = JSONObject().put("name", file.name)
         if (existingId == null) meta.put("parents", org.json.JSONArray().put(parent))
         val body = MultipartBody.Builder().setType("multipart/related".toMediaType())
             .addPart(meta.toString().toRequestBody(JSON))
             .addPart(file.asRequestBody(mime(file).toMediaType()))
             .build()
-        val request = if (existingId == null) Request.Builder().url("$UPLOAD/files?uploadType=multipart&fields=id").post(body)
-        else Request.Builder().url("$UPLOAD/files/$existingId?uploadType=multipart&fields=id").patch(body)
-        return JSONObject(call(request, token)).getString("id")
+        val request = if (existingId == null) Request.Builder().url("$UPLOAD/files?uploadType=multipart&fields=id,modifiedTime").post(body)
+        else Request.Builder().url("$UPLOAD/files/$existingId?uploadType=multipart&fields=id,modifiedTime").patch(body)
+        return JSONObject(call(request, token))
     }
 
     private fun call(builder: Request.Builder, token: String): String {
