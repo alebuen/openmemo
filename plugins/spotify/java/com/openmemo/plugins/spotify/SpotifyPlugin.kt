@@ -1,5 +1,6 @@
 package com.openmemo.plugins.spotify
 
+import com.openmemo.glasses.ai.VoiceCommand
 import android.content.Intent
 import android.service.notification.StatusBarNotification
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +61,15 @@ object SpotifyPlugin : OpenMemoPlugin {
 
     /** Long-press the temple and say "next song", "previous song", "pause" or "play" (also in Hebrew). */
     override fun onVoiceCommand(text: String): Boolean {
-        val command = SpotifyCommands.match(text) ?: return false
+        // The app has already decided what was meant and sends the fixed phrase. Raw sentences are not
+        // matched here, so they can't override the command model.
+        val command = when (text) {
+            VoiceCommand.NEXT_SONG.canonical -> SpotifyCommand.NEXT
+            VoiceCommand.PREVIOUS_SONG.canonical -> SpotifyCommand.PREVIOUS
+            VoiceCommand.PAUSE_MUSIC.canonical -> SpotifyCommand.PAUSE
+            VoiceCommand.PLAY_MUSIC.canonical -> SpotifyCommand.PLAY
+            else -> return false
+        }
         watcher.run(command)
         return true
     }

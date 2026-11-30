@@ -153,7 +153,7 @@ data class AppSettings(
     val speechProvider: SpeechProvider = SpeechProvider.PHONE,
     /** Base address of an OpenAI-compatible server, e.g. https://host:8448 (tools/whisper-server). */
     val speechCustomUrl: String = "",
-    val commandMatcher: CommandMatcher = CommandMatcher.KEYWORDS,
+    val commandMatcher: CommandMatcher = CommandMatcher.GEMMA,
     val disabledVoiceCommands: Set<com.openmemo.glasses.ai.VoiceCommand> = emptySet(),
 
     // All-Day Recording
@@ -295,7 +295,7 @@ class SettingsStore(context: Context) {
             cloudForLongerThanMin = prefs.getInt("tx_cloud_after_min", d.cloudForLongerThanMin),
             transcriptionLanguage = prefs.getString("tx_lang", d.transcriptionLanguage) ?: d.transcriptionLanguage,
             autoTranscribe = prefs.getBoolean("tx_auto", d.autoTranscribe),
-            commandMatcher = CommandMatcher.entries.firstOrNull { it.name == prefs.getString("cmd_matcher", null) } ?: d.commandMatcher,
+            commandMatcher = CommandMatcher.entries.firstOrNull { it.name == prefs.getString("cmd_matcher_v2", null) } ?: d.commandMatcher,
             disabledVoiceCommands = prefs.getStringSet("cmd_disabled", null).orEmpty()
                 .mapNotNull { n -> com.openmemo.glasses.ai.VoiceCommand.entries.firstOrNull { it.name == n } }.toSet(),
             recorderChunkMinutes = prefs.getInt("rec_chunk_min", d.recorderChunkMinutes),
@@ -368,7 +368,7 @@ class SettingsStore(context: Context) {
             putString("ai_lang", s.aiLanguage)
             putString("stt_provider", s.speechProvider.name)
             putString("stt_custom_url", s.speechCustomUrl)
-            putString("cmd_matcher", s.commandMatcher.name)
+            putString("cmd_matcher_v2", s.commandMatcher.name)
             putBoolean("rec_upload", s.uploadRecordings)
             putString("tx_engine", s.transcriptionEngine.name)
             putString("tx_model", s.transcriptionModelId)

@@ -23,14 +23,30 @@ enum class VoiceCommand(val label: String, val canonical: String, val phrases: L
     val isMeeting get() = this == START_MEETING || this == STOP_MEETING
 }
 
-/** Exact-phrase matching of short utterances; everything else goes to the AI service. */
+/**
+ * Command or AI question? A bare command phrase runs at once. Anything else is decided by the on-phone
+ * model; without a model, short utterances are matched against the phrases.
+ */
 object VoiceCommands {
-    /** Only short utterances count, so questions *about* recordings or songs still reach the AI. */
-    fun match(utterance: String): VoiceCommand? {
-        // "נקסט נקסט נקסט" -> "נקסט": people repeat the command word.
-        val text = utterance.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim()
+    /** [model] returns null for "this is not a command", and that answer is final. */
+    fun decide(utterance: String, model: ((String) -> VoiceCommand?)?): VoiceCommand? =
+        exact(utterance) ?: if (model == null) match(utterance) else model(utterance)
+
+    /** The utterance is nothing but a command phrase ("next", "הקלט פגישה"). */
+    fun exact(utterance: String): VoiceCommand? {
+        val text = normalize(utterance)
+        return VoiceCommand.entries.firstOrNull { text in it.phrases }
+    }
+
+    // "נקסט נקסט נקסט" -> "נקסט": people repeat the command word.
+    private fun normalize(utterance: String): String =
+        utterance.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim()
             .split(Regex("\\s+")).fold(listOf<String>()) { acc, w -> if (acc.lastOrNull() == w) acc else acc + w }
             .joinToString(" ")
+
+    /** Only short utterances count, so questions *about* recordings or songs still reach the AI. */
+    fun match(utterance: String): VoiceCommand? {
+        val text = normalize(utterance)
         if (text.isEmpty() || text.split(" ").size > 5) return null
         // Meeting phrases first: "stop recording" must not become "stop" (pause music).
         val meeting = VoiceCommand.entries.filter { it.isMeeting }.firstOrNull { c -> c.phrases.any { text.contains(it) } }

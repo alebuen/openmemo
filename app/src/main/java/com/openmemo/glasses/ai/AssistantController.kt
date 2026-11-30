@@ -69,15 +69,17 @@ class AssistantController(
 
     /**
      * Handles recognized speech: a local command (recording, music) or a request to the AI service.
-     * With EmbeddingGemma on, a free-form sentence ("I don't like this song") is first mapped to its command.
+     * [VoiceCommands.decide] picks which, using EmbeddingGemma on the phone when it is on.
      */
     fun onUtterance(spoken: String) {
         scope.launch {
             val settings = settingsStore.settings.value
             val useGemma = settings.commandMatcher == CommandMatcher.GEMMA && commands.isInstalled()
-            val command = (if (useGemma) runCatching { commands.classify(spoken) }
-                .onFailure { Log.w(TAG, "command model failed: ${it.message}") }.getOrNull() else null)
-                ?: VoiceCommands.match(spoken)
+            val model: ((String) -> VoiceCommand?)? = if (useGemma) commands::classify else null
+            // A model failure is shown on Home and in settings; the phrases still work meanwhile.
+            val command = runCatching { VoiceCommands.decide(spoken, model) }
+                .onFailure { Log.w(TAG, "command model failed: ${it.message}") }
+                .getOrElse { VoiceCommands.match(spoken) }
             when {
                 command == null -> if (Plugins.all.none { it.onVoiceCommand(spoken) }) ask(spoken, source = "glasses_voice")
                 command in settings.disabledVoiceCommands -> ask(spoken, source = "glasses_voice")
@@ -172,15 +174,18 @@ class AssistantController(
         val request = reply.requestId?.let { id -> inbox.items.value.firstOrNull { it.kind == InboxKind.USER && it.requestId == id } }
         val isRecordingSummary = reply.requestId != null && recordings.recordings.value.any { it.id == reply.requestId }
         val proactive = request == null
+        val text = reply.text ?: reply.transcript.orEmpty()
+        // The service may deliver a reply again (e.g. the app died before acking): don't replay it.
+        if (inbox.items.value.any { it.id == reply.replyId && it.text == text && it.requestId == reply.requestId }) return
         inbox.add(
             InboxItem(
                 id = reply.replyId, kind = InboxKind.REPLY, timeMs = now,
-                text = reply.text ?: reply.transcript.orEmpty(), title = reply.title,
+                text = text, title = reply.title,
                 requestId = reply.requestId, audioUrl = reply.audioUrl, proactive = proactive
             )
         )
         if (request != null && reply.final) inbox.updateRequest(request.requestId!!) { it.copy(pending = false, answeredAtMs = now) }
-        if (isRecordingSummary) recordings.attachSummary(reply.requestId!!, reply.text ?: reply.transcript.orEmpty())
+        if (isRecordingSummary) recordings.attachSummary(reply.requestId!!, text)
         if (proactive && !settingsStore.settings.value.aiAllowProactive) return
         val late = proactive || now - request!!.timeMs > LATE_AFTER_MS
         player.enqueue(reply, late)

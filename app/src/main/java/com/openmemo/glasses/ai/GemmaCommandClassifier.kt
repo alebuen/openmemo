@@ -10,6 +10,14 @@ import com.google.ai.edge.localagents.rag.models.GemmaEmbeddingModel
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class CommandModelState { NOT_INSTALLED, LOADING, READY, FAILED }
+
+data class CommandModelStatus(val state: CommandModelState, val error: String = "")
 
 /**
  * Understands short spoken commands on the phone with EmbeddingGemma: the sentence is embedded and
@@ -25,10 +33,15 @@ class GemmaCommandClassifier(private val context: Context) {
 
     fun isInstalled() = modelFile.exists() && tokenizerFile.exists()
 
+    private val _status = MutableStateFlow(
+        CommandModelStatus(if (isInstalled()) CommandModelState.LOADING else CommandModelState.NOT_INSTALLED)
+    )
+    val status: StateFlow<CommandModelStatus> = _status.asStateFlow()
+
     /** Copies picked files: a .tflite becomes the model, sentencepiece.model the tokenizer. Returns what was imported. */
     fun import(uris: List<Uri>): List<String> {
         dir.mkdirs()
-        return uris.mapNotNull { uri ->
+        val imported = uris.mapNotNull { uri ->
             val name = displayName(uri)
             val target = when {
                 name.endsWith(".tflite") -> modelFile
@@ -39,26 +52,44 @@ class GemmaCommandClassifier(private val context: Context) {
             close()
             name
         }
+        if (isInstalled()) warmUpInBackground()
+        return imported
     }
 
     /** Blocking (the first call loads the model, several seconds; see [warmUp]). Returns the spoken command or null. */
     @Synchronized
     fun classify(text: String): VoiceCommand? {
         val started = System.currentTimeMillis()
-        val m = loadedModel()
-        val (closest, score) = CommandExamples.best(embedAll(m, listOf(text)).single(), loadedExamples(m))
+        val (closest, score) = tracked {
+            val m = loadedModel()
+            CommandExamples.best(embedAll(m, listOf(text)).single(), loadedExamples(m))
+        }
         val result = closest.takeIf { score >= CommandExamples.THRESHOLD }
         Log.i(TAG, "\"$text\" -> ${result ?: "no command"} (closest $closest ${"%.2f".format(score)}) in ${System.currentTimeMillis() - started} ms")
         return result
     }
 
-    /** Loads the model and example vectors ahead of the first command. Blocking. */
+    /** Loads the model ahead of the first command; the outcome shows in [status]. */
+    fun warmUpInBackground() {
+        // The failure is already logged and published by [tracked]; it must not take the app down.
+        thread(name = "gemma-warmup") { runCatching { warmUp() } }
+    }
+
     @Synchronized
-    fun warmUp() {
+    private fun warmUp() {
         val started = System.currentTimeMillis()
-        loadedExamples(loadedModel())
+        _status.value = CommandModelStatus(CommandModelState.LOADING)
+        tracked { loadedExamples(loadedModel()) }
         Log.i(TAG, "model ready in ${System.currentTimeMillis() - started} ms")
     }
+
+    private fun <T> tracked(block: () -> T): T = runCatching(block)
+        .onSuccess { _status.value = CommandModelStatus(CommandModelState.READY) }
+        .onFailure {
+            Log.e(TAG, "command model failed", it)
+            _status.value = CommandModelStatus(CommandModelState.FAILED, it.message ?: it.javaClass.simpleName)
+        }
+        .getOrThrow()
 
     private fun loadedModel() = model ?: GemmaEmbeddingModel(modelFile.path, tokenizerFile.path, false).also { model = it }
 

@@ -97,7 +97,7 @@ class OpenMemoApp : Application() {
         dayNotes.backfill()
         transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
-            kotlin.concurrent.thread(name = "gemma-warmup") { commandClassifier.warmUp() }
+            commandClassifier.warmUpInBackground()
         }
         assistant = AssistantController(
             settingsStore, transport, voiceAi, aiClient, aiInbox,

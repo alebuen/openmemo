@@ -1,5 +1,8 @@
 package com.openmemo.glasses.ui
 
+import androidx.compose.material.icons.filled.Warning
+import com.openmemo.glasses.ai.CommandModelState
+import com.openmemo.glasses.data.CommandMatcher
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -72,6 +75,7 @@ fun HomeScreen(app: OpenMemoApp, onOpenTab: (AppTab) -> Unit) {
         ScreenHeader("OpenMemo", overline = greeting())
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.entrance(0)) { GlassesCard(app) }
+            CommandModelWarning(app)
             ActiveRecordingCard(app, Modifier.entrance(1), onClick = { onOpenTab(AppTab.RECORD) })
             Box(Modifier.entrance(2)) { AiServiceCard(app, onClick = { onOpenTab(AppTab.AI) }) }
             Box(Modifier.entrance(3)) { HandsFreeCard(app) }
@@ -143,6 +147,25 @@ fun AiLinkChip(state: AiLinkState) = when (state) {
     AiLinkState.CONNECTING, AiLinkState.OFFLINE -> StatusChip(state.label, WarnAmber, showDot = true)
     AiLinkState.UNAUTHORIZED -> StatusChip(state.label, DangerRed, showDot = true)
     AiLinkState.OFF -> StatusChip(state.label, TextMuted)
+}
+
+/** Shown only when the command model should be deciding but isn't. */
+@Composable
+private fun CommandModelWarning(app: OpenMemoApp) {
+    val settings by app.settingsStore.settings.collectAsState()
+    val model by app.commandClassifier.status.collectAsState()
+    if (settings.commandMatcher != CommandMatcher.GEMMA) return
+    val reason = when (model.state) {
+        CommandModelState.NOT_INSTALLED -> "Not installed. Set up in Settings → AI service."
+        CommandModelState.FAILED -> "Failed to load. See Settings → AI service."
+        CommandModelState.LOADING, CommandModelState.READY -> return
+    }
+    val openSettings = LocalOpenSettings.current
+    GroupCard {
+        SettingRow("Command model is off", reason, icon = Icons.Default.Warning, onClick = openSettings) {
+            StatusChip("Phrases only", WarnAmber)
+        }
+    }
 }
 
 @Composable
