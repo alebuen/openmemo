@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -40,6 +41,7 @@ import com.openmemo.glasses.ai.AiLinkState
 import com.openmemo.glasses.service.RecordingKind
 import com.openmemo.glasses.service.RecordingMeta
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -128,9 +130,84 @@ private fun AllDaySection(app: OpenMemoApp) {
         }) { Text(settings.dailySummaryTime, color = TextMuted) }
     }
     val days = all.filter { it.kind == RecordingKind.ALL_DAY }
+    if (settings.allDayEnabled) TodayCard(app, days.firstOrNull { it.id == todayId() })
     if (days.isNotEmpty()) {
         SectionLabel("Days")
         GroupCard { days.forEachIndexed { i, d -> if (i > 0) RowDivider(); RecordingRow(app, d) } }
+    }
+}
+
+private fun todayId() = "allday-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+
+/** What Memo Memory got today: audio recorded, how much is text yet, and the latest words. */
+@Composable
+private fun TodayCard(app: OpenMemoApp, today: RecordingMeta?) {
+    val txStatus by app.transcriptions.status.collectAsState()
+    val memoryState by app.recordings.memoryState.collectAsState()
+    SectionLabel("Today")
+    GroupCard {
+        Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (today == null) {
+                Text("Nothing recorded yet today · ${memoryState.label}", color = TextMuted, fontSize = 14.sp)
+                return@Column
+            }
+            val parts = app.recordings.localParts(today).size
+            val waiting = app.recordings.untranscribedParts(today).size
+            Text("${formatElapsed(today.durationMs)} of audio · ${memoryState.label}", color = TextPrimary, fontSize = 15.sp)
+            Text(
+                when {
+                    parts == 0 -> "No audio on the phone"
+                    waiting == 0 -> "All $parts parts are text"
+                    else -> "${parts - waiting} of $parts parts are text · $waiting waiting"
+                },
+                color = if (waiting == 0) HudGreen else WarnAmber, fontSize = 13.sp
+            )
+            txStatus[today.id]?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
+            today.transcript?.split("\n\n")?.lastOrNull()?.let {
+                Text("Latest: " + it.take(160), color = TextMuted, fontSize = 13.sp, maxLines = 3)
+            }
+        }
+    }
+}
+
+/** Summary and questions about one recording's transcript, answered by OpenAI with the user's key. */
+@Composable
+private fun DayQuestions(app: OpenMemoApp, meta: RecordingMeta, transcript: String) {
+    var question by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val key = app.secretStore.speechApiKey(com.openmemo.glasses.data.SpeechProvider.OPENAI)
+    if (key.isEmpty()) {
+        Text("Add your OpenAI key in Settings → Recordings to summarize and ask about this.", color = TextMuted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 8.dp))
+        return
+    }
+    fun run(q: String, isSummary: Boolean) {
+        busy = true
+        answer = if (isSummary) "Summarizing…" else "Thinking…"
+        scope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.openmemo.glasses.ai.DayAssistant.ask(key, meta.title, transcript, q) }
+            }
+            result.onSuccess { if (isSummary) app.recordings.attachSummary(meta.id, it) }
+            answer = result.fold({ if (isSummary) "" else it }, { "Couldn't get an answer: ${it.message}" })
+            busy = false
+        }
+    }
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                value = question, onValueChange = { question = it }, singleLine = true, enabled = !busy,
+                label = { Text("Ask about this") }, modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(6.dp))
+            Button(enabled = !busy && question.isNotBlank(), onClick = { run(question.trim(), isSummary = false) }) { Text("Ask") }
+        }
+        OutlinedButton(enabled = !busy, onClick = { run(com.openmemo.glasses.ai.DayAssistant.SUMMARY_QUESTION, isSummary = true) }) {
+            Text(if (meta.summary == null) "Summarize" else "Summarize again")
+        }
+        if (answer.isNotEmpty()) Text(answer, color = TextPrimary, fontSize = 14.sp)
     }
 }
 
@@ -171,6 +248,7 @@ private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
             meta.summary?.let { Text(it, color = TextPrimary, fontSize = 14.sp) }
             meta.transcript?.let { Text(it, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
             if (meta.summary == null && meta.transcript == null && txStatus[meta.id] == null) Text("No transcript yet.", color = TextMuted, fontSize = 14.sp)
+            meta.transcript?.let { DayQuestions(app, meta, it) }
             if (saved.isNotEmpty()) Text(saved, color = TextMuted, fontSize = 12.sp)
             meta.uploadError?.takeIf { waiting > 0 }?.let { Text("Last error: $it", color = DangerRed, fontSize = 12.sp) }
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
