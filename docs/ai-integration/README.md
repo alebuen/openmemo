@@ -152,7 +152,7 @@ Every event needs a **numeric `seq` that only goes up**. Events without `seq` ar
 
 | Field | Notes |
 |---|---|
-| `replyId` | Must be unique forever. A repeated ID can crash the app's AI screen |
+| `replyId` | Must be unique forever. A resend with the same text and request is ignored; reusing an ID for new text overwrites the earlier message |
 | `requestId` | The one you returned for the request. `null` for a message nobody asked for |
 | `final` | `false` if more replies will follow for this request |
 | `priority` | `urgent` interrupts the current playback. Anything else queues |
@@ -161,8 +161,8 @@ Every event needs a **numeric `seq` that only goes up**. Events without `seq` ar
 | `expiresAt` | Optional ISO 8601 time. After it, the reply is stored but not shown or played |
 
 **Lens space is small:** a title and about 5 lines of 36 characters. The rest is cut on the glasses (the
-app's AI tab keeps the full text). Text stays up for about 15 seconds. A second text-only reply replaces
-the first at once, so send one combined reply.
+app's AI tab keeps the full text). Text stays up for about 15 seconds. A text-only reply holds the lens for at
+least 6 seconds before the next one is shown, unless that one is `urgent`.
 
 **Voice:** you generate the audio; the phone does no text-to-speech. Use `mp3`, `ogg_opus` or `wav`. The
 phone downloads `audioUrl` **without your Authorization header**, so use an unguessable, short-lived signed
@@ -212,11 +212,10 @@ holds back the ones after it.
 
 - **Keep events until acknowledged,** and resend them after the next `connect`.
 - **Respect `idempotencyKey`:** a repeated key must not start the work twice.
-- **Send well-formed frames.** One malformed event (for example a non-numeric `seq`) can stop the app from
-  processing any later event until it restarts.
+- **Send well-formed frames.** A malformed event is logged on the phone, skipped and not acknowledged.
 - **Reject a bad key with HTTP 401** on the upgrade. The app then stops retrying and shows **Check API key**.
-- **After a lost connection** the phone retries with growing delays, up to 60 seconds. Expect that much lag
-  after the network returns.
+- **After a lost connection** the phone retries with growing delays, up to 60 seconds, and right away when
+  the phone's network comes back. If only your server was down, expect up to 60 seconds of lag.
 - Ping/pong must work: the phone pings every 25 seconds.
 
 ## Test it

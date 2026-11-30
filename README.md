@@ -55,7 +55,8 @@ account. It adds features the official app doesn't have:
   fail, just work.
 - **Voice commands from the glasses.** Long-press the temple and say "next song", "pause the music" or
   "record meeting".
-  - With **EmbeddingGemma** running on the phone, other wording works too ("I don't like this song").
+  - **EmbeddingGemma** on the phone decides whether you gave a command or asked the AI, so other wording
+    works too ("I don't like this song").
   - It runs offline, in about 0.3 s.
   - Each action can be turned off.
 - **Choose your speech to text:** Android's free recognizer, its offline recognizer, OpenAI, ElevenLabs, or
@@ -110,9 +111,9 @@ tested on a Pixel 9a with Android 16.
 
 | Where | What |
 |---|---|
-| **Home** | Glasses status, battery, AI service status, the active recording, shortcuts |
+| **Home** | Glasses status, battery, AI service status, the active recording, big buttons (My day, Teleprompter, Apps, Recordings) |
 | **On the glasses** | Long-press the temple to talk (commands or the AI); shortcuts panel with your 3 actions |
-| **AI** | History of questions and answers |
+| **AI** | History of questions and answers; ask from the glasses |
 | **Record** | Meetings and all-day recording |
 | **Prompter** | Scripts for the teleprompter |
 | **Apps** | News, Maps, Spotify, your plugins and web mini-apps |
@@ -145,12 +146,14 @@ tested on a Pixel 9a with Android 16.
 
 ### Voice commands and EmbeddingGemma
 
-**Settings → AI service → Voice commands** decides what counts as a command.
+**Settings → AI service → Voice commands** decides what counts as a command and what goes to your AI service.
 
-- **Exact phrases** (default): "next", "pause", "record meeting", "הקלט פגישה"… Short phrases only, so
-  questions about songs or recordings still reach the AI.
-- **EmbeddingGemma on the phone**: understands other wording too ("I don't like this song", "shut the music
-  off"). It runs fully on the phone and needs no internet.
+- **EmbeddingGemma on the phone** (default): the model decides. It understands free wording ("I don't like this
+  song", "shut the music off"), runs fully on the phone and needs no internet. If it says a sentence isn't a
+  command, the sentence goes to the AI. A bare command word ("next", "pause", "הקלט פגישה") runs at once.
+  It needs the model files (below); until they are imported, Home shows **Command model is off**.
+- **Exact phrases**: "next", "pause", "record meeting", "הקלט פגישה"… Short utterances only, so questions
+  about songs or recordings still reach the AI. This is also what works while the model is off.
 
 **Actions.** The same screen lists every action with an on/off switch. A turned-off action's words go to
 the AI instead. The actions are:
@@ -169,7 +172,7 @@ user to accept the Gemma license and download it themselves. Using it means agre
 1. Open [huggingface.co/litert-community/embeddinggemma-300m](https://huggingface.co/litert-community/embeddinggemma-300m),
    sign in and accept Google's Gemma license.
 2. On the phone, download `embeddinggemma-300M_seq256_mixed-precision.tflite` and `sentencepiece.model`.
-3. In OpenMemo choose **EmbeddingGemma on the phone**, tap **Import model files** and pick both files.
+3. In OpenMemo open Settings → AI service → Voice commands, tap **Import model files** and pick both files.
 4. Type a sentence in **Try a sentence** and tap **Test** to see which action it maps to.
 
 The model loads in the background when the app starts (about 0.2 s once its examples are cached; the very
@@ -303,7 +306,7 @@ Notes for B:
 
 Prompter tab:
 - **Start on Glasses** follows your voice.
-- **Auto WPM** scrolls at the speed you set.
+- **Auto** scrolls at the words-per-minute speed you set.
 - The phone's **volume keys** move 3 lines.
 
 The current line always sits in the glasses' fixed focus box.

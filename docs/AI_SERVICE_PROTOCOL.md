@@ -68,7 +68,7 @@ Rules:
   "clientMessageId":"u-17",
   "source":"glasses_voice",          // glasses_voice | glasses_button | phone_text | phone_voice
   "text":"מה יש לי מחר בבוקר?",       // present when STT ran on the phone
-  "audioUrl":null,                   // set instead of text when the phone could not transcribe (see 5.2)
+  "audioUrl":null,                   // reserved, always null (see 5.2)
   "lang":"he-IL",
   "context":{"activeApp":"teleprompter","location":null}
 }}
@@ -79,9 +79,10 @@ Response (sent immediately, before processing):
 ```
 `ackText` is optional. If present the phone speaks or shows it right away, otherwise the phone uses its own local "working" cue (§7).
 
-### 5.2 Speech-to-text: phone first, service as fallback
-- Default: the phone transcribes with Android's on-device `SpeechRecognizer` (free; Hebrew and English) and sends `text`.
-- Fallback: if on-device recognition is unavailable, returns nothing, or the user sets "Server speech-to-text", the phone uploads the audio clip (§6.2) and sends `audioUrl` instead of `text`. The service transcribes it.
+### 5.2 Speech-to-text happens before `message.send`
+- The phone turns speech into text itself, with Android's recognizer or with the transcription provider the user picked in the app, and sends `text`.
+- The phone doesn't upload voice clips with a request, so the service needs no speech-to-text for requests. `audioUrl` is reserved.
+- The phone also decides whether the words are a local command (recording, music) or a request. Only requests reach the service.
 
 ### 5.3 `message.cancel` (request)
 `{"method":"message.cancel","params":{"requestId":"q-901"}}`. The service stops work if it can and sends no further replies for that request.
@@ -145,7 +146,7 @@ The phone shows it on the glasses' AI status line. It is never spoken unless `sp
 
 ## 8. Recordings (meetings and all-day)
 
-Recordings are uploaded to storage the user defines; the phone never holds storage credentials.
+Recordings are uploaded to storage the user defines; the phone never holds storage credentials. Uploading is optional: the user can switch it off, and the phone can transcribe recordings on its own. Switched off, nothing in this section happens and queued parts wait on the phone.
 
 1. Phone asks for an upload slot:
 ```json
