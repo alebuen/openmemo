@@ -112,6 +112,8 @@ class UploadQueue(
     }
 
     private fun canUpload(): Boolean {
+        // With uploading switched off, parts already queued wait too.
+        if (!settingsStore.settings.value.uploadRecordings) return false
         if (aiClient.status.value.state != AiLinkState.ONLINE) return false
         if (!settingsStore.settings.value.uploadWifiOnly) return true
         val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false

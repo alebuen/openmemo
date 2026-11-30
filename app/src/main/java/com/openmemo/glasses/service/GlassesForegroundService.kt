@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 class GlassesForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var linkText = "Standby — tap to connect"
 
     companion object {
         private const val CHANNEL_ID = "openmemo_glasses_link"
@@ -207,10 +208,11 @@ class GlassesForegroundService : Service() {
                     ConnectionState.ERROR -> "Error: ${st.lastError.take(60)}"
                     ConnectionState.DISCONNECTED -> "Disconnected"
                 }
-                val nm = getSystemService(NotificationManager::class.java)
-                nm.notify(NOTIF_ID, buildNotification(text))
+                linkText = text
+                updateNotification()
             }
         }
+        scope.launch { app.recordings.active.collect { updateNotification() } }
 
         scope.launch {
             app.transport.events.collect { event ->
@@ -397,7 +399,12 @@ class GlassesForegroundService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
+    private fun updateNotification() =
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(linkText))
+
+    /** While recording, the ongoing notification names the recording and counts its elapsed time. */
     private fun buildNotification(text: String): Notification {
+        val recording = (application as OpenMemoApp).recordings.active.value
         val pi = PendingIntent.getActivity(
             this,
             0,
@@ -406,10 +413,21 @@ class GlassesForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("OpenMemo Glasses")
-            .setContentText(text)
+            .setContentTitle(
+                when (recording?.kind) {
+                    RecordingKind.MEETING -> "Recording meeting"
+                    RecordingKind.ALL_DAY -> "All-day recording"
+                    RecordingKind.CALL -> "Recording call"
+                    null -> "OpenMemo Glasses"
+                }
+            )
+            .setContentText(if (recording == null) text else "${recording.title} · $text")
+            .setUsesChronometer(recording != null)
+            .setShowWhen(recording != null)
+            .setWhen(recording?.startedAtMs ?: System.currentTimeMillis())
             .setContentIntent(pi)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build()
     }
 }
