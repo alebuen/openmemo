@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 
 enum class SettingsPage(val title: String) {
     HOME("Settings"),
+    ABOUT_ME("About me"),
     GLASSES("Glasses"),
     AI_SERVICE("AI service"),
     RECORDINGS("Recordings"),
@@ -90,6 +92,7 @@ fun SettingsPageScreen(app: OpenMemoApp, page: SettingsPage, onOpen: (SettingsPa
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (page) {
                 SettingsPage.HOME -> SettingsHome(onOpen)
+                SettingsPage.ABOUT_ME -> AboutMeSettings(app)
                 SettingsPage.GLASSES -> GlassesSettings(app)
                 SettingsPage.AI_SERVICE -> AiServiceSettings(app)
                 SettingsPage.RECORDINGS -> RecordingSettings(app, onOpen)
@@ -107,6 +110,8 @@ fun SettingsPageScreen(app: OpenMemoApp, page: SettingsPage, onOpen: (SettingsPa
 private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
     GroupCard {
         NavRow("Glasses", "Shortcuts panel, temple button, display", Icons.Default.Visibility) { onOpen(SettingsPage.GLASSES) }
+        RowDivider()
+        NavRow("About me", "Who you are, work, family, people, places", Icons.Default.Person) { onOpen(SettingsPage.ABOUT_ME) }
         RowDivider()
         NavRow("AI service", "Server address, key, voice", Icons.Default.AutoAwesome) { onOpen(SettingsPage.AI_SERVICE) }
         RowDivider()

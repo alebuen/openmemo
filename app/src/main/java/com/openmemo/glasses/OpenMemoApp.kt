@@ -47,6 +47,7 @@ class OpenMemoApp : Application() {
     lateinit var dayNotes: com.openmemo.glasses.ai.DayNotes
     lateinit var dayTimeline: com.openmemo.glasses.service.DayTimeline
     lateinit var dayDigests: com.openmemo.glasses.ai.DayDigests
+    lateinit var aboutMe: com.openmemo.glasses.ai.AboutMe
         private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
@@ -71,9 +72,10 @@ class OpenMemoApp : Application() {
         transcriptions = com.openmemo.glasses.transcription.TranscriptionManager(
             settingsStore, secretStore, recordings, com.openmemo.glasses.transcription.WhisperModels(this)
         )
+        aboutMe = com.openmemo.glasses.ai.AboutMe(this) // before any AI request, which includes these facts
         dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
         dayTimeline = com.openmemo.glasses.service.DayTimeline(this, recordings)
-        dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline)
+        dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline, aboutMe)
         dayNotes.onNotesChanged = dayDigests::onNotesChanged
         transcriptions.onBlockAdded = dayNotes::onBlock
         dayNotes.backfill()

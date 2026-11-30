@@ -37,7 +37,8 @@ data class DayDigestState(
 class DayDigests(
     private val recordings: RecordingManager,
     private val secrets: SecretStore,
-    private val timeline: DayTimeline
+    private val timeline: DayTimeline,
+    private val aboutMe: AboutMe
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -106,7 +107,7 @@ class DayDigests(
         val result = runCatching { DayAssistant.digest(key, meta.title, notes, timeline.contextText(dayStartMs), answers) }
         lastRefresh[id] = System.currentTimeMillis()
         flow.value = result.fold(
-            { Log.i(TAG, "$id: digest with ${it.tasks.size} tasks, ${it.people.size} people, ${it.questions.size} questions"); flow.value.copy(digest = it, updating = false) },
+            { Log.i(TAG, "$id: digest with ${it.tasks.size} tasks, ${it.people.size} people, ${it.questions.size} questions"); aboutMe.suggest(it.facts); flow.value.copy(digest = it, updating = false) },
             { e -> Log.w(TAG, "$id digest failed: ${e.message}"); flow.value.copy(updating = false, error = e.message) }
         )
         save(id, flow.value)

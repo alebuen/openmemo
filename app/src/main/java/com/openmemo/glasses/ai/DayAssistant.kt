@@ -15,6 +15,9 @@ import java.util.concurrent.TimeUnit
  */
 object DayAssistant {
     const val MODEL = "gpt-6.1-terra"
+
+    /** What the user told about themselves (see [AboutMe]); added to every request. */
+    @Volatile var aboutMe: String = ""
     const val SUMMARY_QUESTION =
         "Summarize this. List the main conversations by time, decisions, tasks or follow-ups, and people or places mentioned."
 
@@ -76,7 +79,9 @@ object DayAssistant {
         "You keep the user's digest of their day from notes their smart glasses took, their timeline (meetings, people, " +
             "details they added, what they marked important or not) and their answers to your earlier questions. Answer " +
             "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
-            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}]}. summary: the story of the day " +
+            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}]}. " +
+            "facts: lasting facts about the user's life learned from this day and the answers that are not already in what you " +
+            "know about them (e.g. \"Ido Cohen is my business partner\", \"I work at Contigos\"), at most 5, written in first person. summary: the story of the day " +
             "in time order, a few short paragraphs, connecting related things; leave out what the user marked not important. " +
             "tasks: what the user was asked to do, promised or decided to do (who = who asked or is involved). people: who " +
             "the user met or talked with and what about. questions: at most 5 short questions whose answers would fill real " +
@@ -87,7 +92,11 @@ object DayAssistant {
             "in the summary, tasks and people. With no real gaps left, return no questions. Write in the language most of the notes are in."
 
     /** The day digest: story, tasks, people, and questions to fill the gaps. */
-    data class Digest(val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<Question>) {
+    data class Digest(
+        val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<Question>,
+        /** (category, text) facts about the user the AI learned; not stored with the digest. */
+        val facts: List<Pair<String, String>> = emptyList()
+    ) {
         data class Question(val text: String, val options: List<String>)
         data class Task(val text: String, val time: String, val who: String)
         data class Person(val name: String, val about: String)
@@ -105,7 +114,8 @@ object DayAssistant {
                 .map { Digest.Task(it.optString("text"), it.optString("time"), it.optString("who")) } },
             people = arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                 .map { Digest.Person(it.optString("name"), it.optString("about")) } },
-            questions = parseQuestions(arr("questions"))
+            questions = parseQuestions(arr("questions")),
+            facts = arr("facts").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("category") to it.optString("text") } }
         )
     }
 
@@ -120,7 +130,8 @@ object DayAssistant {
         val body = JSONObject()
             .put("model", MODEL)
             .put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", instructions))
+                .put(JSONObject().put("role", "system").put("content",
+                    instructions + (aboutMe.takeIf { it.isNotBlank() }?.let { "\n\nWhat you know about the user (use it for names, roles and context):\n$it" } ?: "")))
                 .put(JSONObject().put("role", "user").put("content", content)))
         if (json) body.put("response_format", JSONObject().put("type", "json_object"))
         val request = Request.Builder()
