@@ -444,6 +444,9 @@ class RecordingManager(
 
     // --- Metadata --------------------------------------------------------------------------------
 
+    /** Folder of one recording (audio parts, transcript, notes, the day's timeline). */
+    fun dirOf(id: String) = File(rootDir, id)
+
     private fun metaOf(id: String) = _recordings.value.firstOrNull { it.id == id }
 
     @Synchronized

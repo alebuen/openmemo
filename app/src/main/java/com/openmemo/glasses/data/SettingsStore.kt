@@ -67,6 +67,7 @@ enum class LongPressAction(val label: String) {
 /** Bottom-bar tabs. HOME is always shown; Settings is reached from Home. */
 enum class AppTab(val label: String) {
     HOME("Home"),
+    DAY("My day"),
     AI("AI"),
     RECORD("Record"),
     PROMPTER("Prompter"),
@@ -160,7 +161,7 @@ data class AppSettings(
     val recorderUseBluetoothMic: Boolean = true,
 
     // App layout
-    val tabs: List<AppTab> = listOf(AppTab.HOME, AppTab.AI, AppTab.RECORD, AppTab.PROMPTER, AppTab.APPS),
+    val tabs: List<AppTab> = listOf(AppTab.HOME, AppTab.DAY, AppTab.AI, AppTab.RECORD, AppTab.PROMPTER, AppTab.APPS),
     val startTab: AppTab = AppTab.HOME,
 
     // Own AI service (docs/AI_SERVICE_PROTOCOL.md). The API key lives in SecretStore, not here.
@@ -300,7 +301,9 @@ class SettingsStore(context: Context) {
             recorderChunkMinutes = prefs.getInt("rec_chunk_min", d.recorderChunkMinutes),
             recorderUseBluetoothMic = prefs.getBoolean("rec_bt_mic", d.recorderUseBluetoothMic),
             tabs = prefs.getString("tabs_v1", null)?.let { raw ->
-                raw.split(",").mapNotNull { n -> AppTab.entries.firstOrNull { it.name == n.replace("GUITAR", "APPS") } }
+                val saved = raw.split(",").mapNotNull { n -> AppTab.entries.firstOrNull { it.name == n.replace("GUITAR", "APPS") } }
+                // My day came later: show it once next to Home; afterwards the user's choice stands.
+                if (AppTab.DAY !in saved && !prefs.getBoolean("tab_day_offered", false)) listOf(AppTab.HOME, AppTab.DAY) + (saved - AppTab.HOME) else saved
             } ?: d.tabs,
             startTab = AppTab.entries.firstOrNull { it.name == prefs.getString("start_tab_v1", null) } ?: d.startTab,
             aiServiceUrl = prefs.getString("ai_service_url_v1", d.aiServiceUrl) ?: d.aiServiceUrl,
@@ -377,6 +380,7 @@ class SettingsStore(context: Context) {
             putInt("rec_chunk_min", s.recorderChunkMinutes)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)
             putString("tabs_v1", s.tabs.joinToString(",") { it.name })
+            putBoolean("tab_day_offered", true)
             putString("start_tab_v1", s.startTab.name)
             putString("ai_service_url_v1", s.aiServiceUrl)
             putBoolean("ai_play_voice_v1", s.aiPlayVoice)

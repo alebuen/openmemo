@@ -38,9 +38,32 @@ object DayAssistant {
             "\"- [HH:mm] …\" (the excerpt's time) in the language that was spoken. If nothing is worth keeping, " +
             "answer exactly NONE."
 
-    /** Blocking; run off the main thread. Returns the answer text. */
-    fun ask(apiKey: String, title: String, transcript: String, question: String): String =
-        chat(apiKey, INSTRUCTIONS, "Transcript of $title:\n\n$transcript\n\nQuestion: $question")
+    /** Blocking; run off the main thread. Returns the answer text. [timeline] is the user's view of the day, if any. */
+    fun ask(apiKey: String, title: String, transcript: String, question: String, timeline: String = ""): String =
+        chat(apiKey, INSTRUCTIONS, (if (timeline.isNotBlank()) "The user's timeline of $title (people, their details, importance):\n$timeline\n\n" else "") +
+            "Transcript of $title:\n\n$transcript\n\nQuestion: $question")
+
+    /** New title and notes for one moment of the day. */
+    data class MomentNotes(val title: String, val notes: List<String>)
+
+    /**
+     * Blocking. Rewrites a moment's notes from its transcript with what the user told about it (title, people,
+     * details) and the rest of the day, so names are right and related things are connected.
+     */
+    fun momentNotes(apiKey: String, title: String, people: List<String>, details: String, transcript: String, day: String): MomentNotes {
+        val answer = chat(apiKey, NOTE_INSTRUCTIONS + " This excerpt is one moment of the user's day; use what the user " +
+            "told about it to get names and context right, and connect it to the rest of their day where it relates. " +
+            "Start the answer with one line \"TITLE: …\" (a short, specific title for this moment), then the note lines.",
+            "The user's day:\n$day\n\nThis moment: $title" +
+                (if (people.isNotEmpty()) "\nPeople: ${people.joinToString()}" else "") +
+                (if (details.isNotBlank()) "\nUser's details: $details" else "") +
+                "\n\nTranscript:\n$transcript")
+        val lines = answer.lines().map { it.trim() }
+        return MomentNotes(
+            lines.firstOrNull { it.startsWith("TITLE:") }?.removePrefix("TITLE:")?.trim()?.ifEmpty { null } ?: title,
+            lines.filter { it.startsWith("- [") }
+        )
+    }
 
     /** Blocking. The note lines worth keeping from one transcript block (starting "[HH:mm]"), or none. */
     fun extractNotes(apiKey: String, block: String): List<String> {

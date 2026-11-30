@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Subtitles
@@ -34,6 +35,7 @@ import com.openmemo.glasses.data.AppTab
 
 private fun AppTab.icon(): ImageVector = when (this) {
     AppTab.HOME -> Icons.Default.Home
+    AppTab.DAY -> Icons.Default.Today
     AppTab.AI -> Icons.Default.AutoAwesome
     AppTab.RECORD -> Icons.Default.FiberManualRecord
     AppTab.PROMPTER -> Icons.Default.Subtitles
@@ -84,6 +86,7 @@ fun OpenMemoRoot(app: OpenMemoApp) {
             androidx.compose.runtime.CompositionLocalProvider(LocalOpenSettings provides { pages.add(SettingsPage.HOME) }) {
             when (selected) {
                 AppTab.HOME -> HomeScreen(app, onOpenTab = { selected = it })
+                AppTab.DAY -> DayScreen(app)
                 AppTab.AI -> AiScreen(app)
                 AppTab.RECORD -> RecordScreen(app)
                 AppTab.PROMPTER -> TeleprompterScreen(app)
