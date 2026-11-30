@@ -163,7 +163,20 @@ private fun TodayCard(app: OpenMemoApp, today: RecordingMeta?) {
                 color = if (waiting == 0) HudGreen else WarnAmber, fontSize = 13.sp
             )
             txStatus[today.id]?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
-            today.transcript?.split("\n\n")?.lastOrNull()?.let {
+            val notes = today.notes?.lines()?.filter { it.isNotBlank() }.orEmpty()
+            when {
+                today.notes == null && app.secretStore.speechApiKey(com.openmemo.glasses.data.SpeechProvider.OPENAI).isEmpty() ->
+                    Text("Add your OpenAI key (Settings → Recordings) to keep notes of what matters", color = TextMuted, fontSize = 12.sp)
+                today.notes == null -> Text("Making notes…", color = TextMuted, fontSize = 12.sp)
+                notes.isEmpty() -> Text("Nothing worth keeping so far", color = TextMuted, fontSize = 13.sp)
+                else -> {
+                    Text("Worth keeping (${notes.size})", color = HudGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 6.dp))
+                    notes.takeLast(8).forEach { Text(it, color = TextPrimary, fontSize = 14.sp) }
+                    if (notes.size > 8) Text("Open the day below for all notes", color = TextMuted, fontSize = 12.sp)
+                }
+            }
+            if (today.notes == null) today.transcript?.split("\n\n")?.lastOrNull()?.let {
                 Text("Latest: " + it.take(160), color = TextMuted, fontSize = 13.sp, maxLines = 3)
             }
         }
@@ -246,9 +259,19 @@ private fun RecordingRow(app: OpenMemoApp, meta: RecordingMeta) {
             Spacer(Modifier.height(8.dp))
             txStatus[meta.id]?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
             meta.summary?.let { Text(it, color = TextPrimary, fontSize = 14.sp) }
-            meta.transcript?.let { Text(it, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
-            if (meta.summary == null && meta.transcript == null && txStatus[meta.id] == null) Text("No transcript yet.", color = TextMuted, fontSize = 14.sp)
-            meta.transcript?.let { DayQuestions(app, meta, it) }
+            meta.notes?.takeIf { it.isNotBlank() }?.let {
+                Text("Worth keeping", color = HudGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(it, color = TextPrimary, fontSize = 14.sp)
+            }
+            meta.transcript?.let {
+                if (meta.kind == RecordingKind.ALL_DAY) Text(
+                    "Raw transcript" + if (meta.notes != null) " (removed ${com.openmemo.glasses.service.RecordingManager.KEEP_RAW_TRANSCRIPT_DAYS} days after the day)" else "",
+                    color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
+                )
+                Text(it, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (meta.summary == null && meta.transcript == null && meta.notes == null && txStatus[meta.id] == null) Text("No transcript yet.", color = TextMuted, fontSize = 14.sp)
+            (meta.transcript ?: meta.notes?.takeIf { it.isNotBlank() })?.let { DayQuestions(app, meta, it) }
             if (saved.isNotEmpty()) Text(saved, color = TextMuted, fontSize = 12.sp)
             meta.uploadError?.takeIf { waiting > 0 }?.let { Text("Last error: $it", color = DangerRed, fontSize = 12.sp) }
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

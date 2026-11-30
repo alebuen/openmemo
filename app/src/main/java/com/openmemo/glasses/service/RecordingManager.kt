@@ -38,7 +38,9 @@ data class RecordingMeta(
     val uploadedParts: Int = 0,
     val uploadError: String? = null,
     val summary: String? = null,
-    val transcript: String? = null
+    val transcript: String? = null,
+    /** What the AI judged worth keeping ("- [HH:mm] …" lines); kept after the raw transcript is removed. */
+    val notes: String? = null
 )
 
 data class ActiveRecording(
@@ -133,6 +135,24 @@ class RecordingManager(
         if (current.pausedForListening) setActive(current.copy(pausedForListening = false))
     }
 
+    /**
+     * Saves a day's notes (empty = nothing worth keeping yet) in its metadata and as notes.md next to the audio,
+     * a plain file an external storage sync (e.g. Google Drive) can pick up later.
+     */
+    @Synchronized
+    fun setNotes(recordingId: String, notes: String) {
+        File(File(rootDir, recordingId), "notes.md").writeText(notes)
+        updateMeta(recordingId) { it.copy(notes = notes) }
+    }
+
+    /** Adds note lines to a day, keeping them in time order ("- [HH:mm]" sorts as text). */
+    @Synchronized
+    fun appendNotes(recordingId: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        val current = metaOf(recordingId)?.notes.orEmpty().lines().filter { it.isNotBlank() }
+        setNotes(recordingId, (current + lines).sortedBy { it.take(10) }.joinToString("\n"))
+    }
+
     fun attachSummary(recordingId: String, summary: String) =
         updateMeta(recordingId) { it.copy(summary = summary) }
 
@@ -172,11 +192,12 @@ class RecordingManager(
 
     /** Appends "[HH:mm] text" to a day's transcript (Memo Memory notes, part by part). */
     @Synchronized
-    fun appendTranscript(recordingId: String, startedAtMs: Long, text: String) {
+    fun appendTranscript(recordingId: String, startedAtMs: Long, text: String): String {
         val line = "[" + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(startedAtMs)) + "] " + text
         // Parts are transcribed newest first: keep the day's blocks in time order ("[HH:mm]" sorts as text).
         val blocks = metaOf(recordingId)?.transcript.orEmpty().split("\n\n").filter { it.isNotBlank() } + line
         attachTranscript(recordingId, blocks.sortedBy { it.take(7) }.joinToString("\n\n"))
+        return line
     }
 
     fun attachTranscript(recordingId: String, transcript: String) {
@@ -334,6 +355,14 @@ class RecordingManager(
             transcribed.forEach { freed += it.length(); it.delete() }
         }
         if (freed > 0) Log.i(TAG, "deleted ${freed / 1_000_000} MB of transcribed audio older than $KEEP_AUDIO_DAYS days")
+        // A day's raw transcript is short-term: once its notes are made, only the notes stay.
+        val rawCutoff = System.currentTimeMillis() - KEEP_RAW_TRANSCRIPT_DAYS * 24 * 3600_000L
+        _recordings.value.filter { it.kind == RecordingKind.ALL_DAY && it.startedAtMs < rawCutoff && it.notes != null && it.transcript != null }
+            .forEach { day ->
+                File(File(rootDir, day.id), "transcript.txt").delete()
+                updateMeta(day.id) { it.copy(transcript = null) }
+                Log.i(TAG, "removed the raw transcript of ${day.id}; its notes stay")
+            }
     }
 
     private fun emitPart(rec: ActiveRecording, closed: ClosedPart, lastPart: Boolean) {
@@ -440,7 +469,7 @@ class RecordingManager(
     private fun toJson(m: RecordingMeta) = JSONObject()
         .put("id", m.id).put("kind", m.kind.name).put("title", m.title).put("startedAtMs", m.startedAtMs)
         .put("durationMs", m.durationMs).put("partCount", m.partCount).put("finished", m.finished)
-        .put("uploadedParts", m.uploadedParts).put("uploadError", m.uploadError).put("summary", m.summary).put("transcript", m.transcript)
+        .put("uploadedParts", m.uploadedParts).put("uploadError", m.uploadError).put("summary", m.summary).put("transcript", m.transcript).put("notes", m.notes)
 
     private fun fromJson(o: JSONObject) = RecordingMeta(
         id = o.getString("id"),
@@ -454,13 +483,16 @@ class RecordingManager(
         uploadedParts = o.optInt("uploadedParts"),
         uploadError = o.optString("uploadError").takeIf { o.has("uploadError") && it.isNotEmpty() },
         summary = o.optString("summary").takeIf { o.has("summary") && it.isNotEmpty() },
-        transcript = o.optString("transcript").takeIf { o.has("transcript") && it.isNotEmpty() }
+        transcript = o.optString("transcript").takeIf { o.has("transcript") && it.isNotEmpty() },
+        notes = if (o.has("notes") && !o.isNull("notes")) o.getString("notes") else null
     )
 
     companion object {
         const val TAG = "OpenMemoRecorder"
         /** Days to keep a recording's audio after its text is saved. */
         const val KEEP_AUDIO_DAYS = 7
+        /** Days to keep a day's raw transcript after its notes are made. */
+        const val KEEP_RAW_TRANSCRIPT_DAYS = 7
         private const val TRANSCRIBED_LIST = "transcribed-parts.txt"
 
         /** Meetings are AAC (.m4a); all-day audio from the glasses is Ogg Opus (.ogg). */

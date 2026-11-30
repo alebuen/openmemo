@@ -30,13 +30,31 @@ object DayAssistant {
             "can invent short phrases on silence; ignore obvious nonsense. Answer in the language of the " +
             "question, briefly, and say when the transcript doesn't contain the answer."
 
+    private const val NOTE_INSTRUCTIONS =
+        "You keep the user's notes from what their smart glasses heard. From the transcript excerpt, keep only what " +
+            "is worth remembering later: decisions, tasks and promises, appointments and dates, numbers, names and " +
+            "who said what that matters, ideas, problems, anything the user would want to look up. Skip small talk, " +
+            "greetings, TV/radio/background, and speech-recognition nonsense. Write each item as one short line " +
+            "\"- [HH:mm] …\" (the excerpt's time) in the language that was spoken. If nothing is worth keeping, " +
+            "answer exactly NONE."
+
     /** Blocking; run off the main thread. Returns the answer text. */
-    fun ask(apiKey: String, title: String, transcript: String, question: String): String {
+    fun ask(apiKey: String, title: String, transcript: String, question: String): String =
+        chat(apiKey, INSTRUCTIONS, "Transcript of $title:\n\n$transcript\n\nQuestion: $question")
+
+    /** Blocking. The note lines worth keeping from one transcript block (starting "[HH:mm]"), or none. */
+    fun extractNotes(apiKey: String, block: String): List<String> {
+        val answer = chat(apiKey, NOTE_INSTRUCTIONS, block)
+        if (answer.trim() == "NONE") return emptyList()
+        return answer.lines().map { it.trim() }.filter { it.startsWith("- [") }
+    }
+
+    private fun chat(apiKey: String, instructions: String, content: String): String {
         val body = JSONObject()
             .put("model", MODEL)
             .put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", INSTRUCTIONS))
-                .put(JSONObject().put("role", "user").put("content", "Transcript of $title:\n\n$transcript\n\nQuestion: $question")))
+                .put(JSONObject().put("role", "system").put("content", instructions))
+                .put(JSONObject().put("role", "user").put("content", content)))
         val request = Request.Builder()
             .url("https://api.openai.com/v1/chat/completions")
             .header("Authorization", "Bearer " + apiKey)

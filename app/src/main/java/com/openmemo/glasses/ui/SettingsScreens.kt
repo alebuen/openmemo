@@ -652,7 +652,10 @@ private fun CloudKeyField(app: OpenMemoApp, provider: SpeechProvider) {
         check = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.openmemo.glasses.ai.CloudSpeechToText.checkKey(provider, app.secretStore.speechApiKey(provider))
         }.orEmpty()
-        if (check == "") app.transcriptions.resumePending()
+        if (check == "") {
+            app.transcriptions.resumePending()
+            app.dayNotes.backfill()
+        }
     }
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(

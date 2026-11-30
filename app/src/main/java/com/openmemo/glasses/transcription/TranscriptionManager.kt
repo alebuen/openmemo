@@ -43,6 +43,8 @@ class TranscriptionManager(
     /** Part files queued or running, so a part is never transcribed twice. */
     private val queuedParts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var cancelCurrent: AtomicBoolean? = null
+    /** A Memo Memory part's text ("[HH:mm] …") was added to its day's transcript. */
+    var onBlockAdded: ((dayId: String, block: String) -> Unit)? = null
     /** CPU threads for Whisper (debug builds can change it to measure). */
     var threads = DEFAULT_THREADS
 
@@ -115,7 +117,7 @@ class TranscriptionManager(
             else phone(id, listOf(file), s.transcriptionModelId, s.transcriptionLanguage, cancel)
         }.onSuccess { text ->
             setStatus(id, null)
-            if (text.isNotBlank()) recordings.appendTranscript(id, partStartMs(file), text.trim())
+            if (text.isNotBlank()) onBlockAdded?.invoke(id, recordings.appendTranscript(id, partStartMs(file), text.trim()))
             recordings.markPartTranscribed(id, file)
             Log.i(TAG, "$id ${file.name} transcribed in ${(System.currentTimeMillis() - started) / 1000}s: ${text.length} chars")
         }.onFailure { e ->

@@ -44,6 +44,7 @@ class OpenMemoApp : Application() {
     lateinit var uploads: UploadQueue
         private set
     lateinit var transcriptions: com.openmemo.glasses.transcription.TranscriptionManager
+    lateinit var dayNotes: com.openmemo.glasses.ai.DayNotes
         private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
@@ -68,6 +69,9 @@ class OpenMemoApp : Application() {
         transcriptions = com.openmemo.glasses.transcription.TranscriptionManager(
             settingsStore, secretStore, recordings, com.openmemo.glasses.transcription.WhisperModels(this)
         )
+        dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
+        transcriptions.onBlockAdded = dayNotes::onBlock
+        dayNotes.backfill()
         transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
             kotlin.concurrent.thread(name = "gemma-warmup") { commandClassifier.warmUp() }
