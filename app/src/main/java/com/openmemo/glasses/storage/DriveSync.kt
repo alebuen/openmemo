@@ -1,12 +1,7 @@
 package com.openmemo.glasses.storage
 
-import android.app.PendingIntent
 import android.content.Context
 import android.util.Log
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,7 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.tasks.await
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -35,9 +29,7 @@ data class DriveSyncState(
     val syncing: Boolean = false,
     val lastSyncMs: Long = 0L,
     val files: Int = 0,
-    val error: String? = null,
-    /** Set when Google needs the user to choose an account or consent (show it from an activity). */
-    val needsConsent: PendingIntent? = null
+    val error: String? = null
 )
 
 /**
@@ -47,7 +39,7 @@ data class DriveSyncState(
  * Needs an Android OAuth client for this app (package + signing SHA-1) in a Google Cloud project with the
  * Drive API on (docs/GOOGLE_DRIVE.md).
  */
-class DriveSync(private val context: Context, private val root: File) {
+class DriveSync(private val context: Context, private val root: File, private val access: GoogleAccess) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val prefs = context.getSharedPreferences("drive_sync", Context.MODE_PRIVATE)
@@ -67,7 +59,7 @@ class DriveSync(private val context: Context, private val root: File) {
 
     fun setEnabled(on: Boolean) {
         prefs.edit().putBoolean("enabled", on).apply()
-        _state.value = _state.value.copy(enabled = on, error = null, needsConsent = null)
+        _state.value = _state.value.copy(enabled = on, error = null)
         if (on) syncNow()
     }
 
@@ -75,23 +67,14 @@ class DriveSync(private val context: Context, private val root: File) {
         scope.launch { sync(interactive = true) }
     }
 
-    /** The user went through Google's account/consent screen; continue with its result. */
-    fun onConsentResult(data: android.content.Intent?) {
-        _state.value = _state.value.copy(needsConsent = null)
-        val result = runCatching { Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data) }
-        result.onSuccess { scope.launch { sync(interactive = false, given = it) } }
-            .onFailure { e -> _state.value = _state.value.copy(error = "Google sign-in: ${e.message}") }
-    }
-
-    private suspend fun sync(interactive: Boolean, given: AuthorizationResult? = null) = mutex.withLock {
-        val auth = given ?: runCatching { authorize() }.getOrElse { e ->
+    private suspend fun sync(interactive: Boolean) = mutex.withLock {
+        val token = runCatching { access.token(interactive) }.getOrElse { e ->
             _state.value = _state.value.copy(error = "Google sign-in: ${e.message}", connected = false)
             return@withLock
         }
-        val token = auth.accessToken
         if (token == null) {
-            // First time (or access withdrawn): the user has to pick the account and allow Drive.
-            _state.value = _state.value.copy(connected = false, needsConsent = if (interactive) auth.pendingIntent else null,
+            // First time (or access withdrawn): the user has to pick the account and allow access.
+            _state.value = _state.value.copy(connected = false,
                 error = if (interactive) null else "Open Settings → Storage to connect Google Drive")
             return@withLock
         }
@@ -104,11 +87,6 @@ class DriveSync(private val context: Context, private val root: File) {
         }.onFailure { Log.w(TAG, "sync failed: ${it.message}") }
         _state.value = _state.value.copy(syncing = false, lastSyncMs = if (result.isSuccess) now else _state.value.lastSyncMs,
             files = index().length(), error = result.exceptionOrNull()?.message)
-    }
-
-    private suspend fun authorize(): AuthorizationResult {
-        val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE))).build()
-        return Identity.getAuthorizationClient(context).authorize(request).await()
     }
 
     // --- upload ------------------------------------------------------------------------------------
@@ -187,7 +165,6 @@ class DriveSync(private val context: Context, private val root: File) {
 
     private companion object {
         const val TAG = "OpenMemoDrive"
-        const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
         const val API = "https://www.googleapis.com/drive/v3"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
         const val ROOT_FOLDER = "OpenMemo"

@@ -117,6 +117,7 @@ fun DayScreen(app: OpenMemoApp) {
             DayOverview(app, meta, moments, notes, day, isToday = day == today)
             DayDigestSection(app, day, hasNotes = meta?.notes?.isNotBlank() == true)
             FactSuggestions(app)
+            PendingMailCards(app)
             DayAsk(app, day, meta)
             SectionLabel("Timeline")
             if (moments.isEmpty()) Text("Nothing on this day yet.", color = TextMuted, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))

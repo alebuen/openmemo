@@ -23,12 +23,15 @@ import java.util.Locale
 @Composable
 fun StorageSettings(app: OpenMemoApp) {
     val st by app.driveSync.state.collectAsState()
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        app.driveSync.onConsentResult(result.data)
+    val needsConsent by app.googleAccess.needsConsent.collectAsState()
+    val gmailOn by app.googleAccess.gmailEnabled.collectAsState()
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        app.googleAccess.consentDone()
+        app.driveSync.syncNow() // checks that the access now works
     }
-    // Google needs the user to pick the account / allow Drive once: show its screen.
-    LaunchedEffect(st.needsConsent) {
-        st.needsConsent?.let { consent.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
+    // Google needs the user to pick the account / allow access once: show its screen.
+    LaunchedEffect(needsConsent) {
+        needsConsent?.let { consent.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
     }
     Text(
         "Copies About me and each day's notes, summary, timeline and transcript to an \"OpenMemo\" folder in your " +
@@ -54,6 +57,18 @@ fun StorageSettings(app: OpenMemoApp) {
                 st.error?.let { Text(it, color = DangerRed, fontSize = 12.sp) }
                 TextButton(enabled = !st.syncing, onClick = { app.driveSync.syncNow() }) { Text("Sync now") }
             }
+        }
+    }
+    SectionLabel("Gmail")
+    Text(
+        "Lets the AI search and read your email, label, archive and move mail to the trash, and write emails. " +
+            "It can't send: every email it writes waits on My day until you tap Send. It can't delete mail for good.",
+        color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+    )
+    GroupCard {
+        SwitchRow("Let the AI use my Gmail", gmailOn, subtitle = if (gmailOn) "On · full access to your mailbox" else "Off") { on ->
+            app.googleAccess.setGmailEnabled(on)
+            if (on) app.driveSync.syncNow() // asks Google for the extra permission once
         }
     }
 }

@@ -50,6 +50,8 @@ class OpenMemoApp : Application() {
     lateinit var aboutMe: com.openmemo.glasses.ai.AboutMe
     lateinit var memoryAgent: com.openmemo.glasses.ai.MemoryAgent
     lateinit var driveSync: com.openmemo.glasses.storage.DriveSync
+    lateinit var googleAccess: com.openmemo.glasses.storage.GoogleAccess
+    lateinit var pendingMail: com.openmemo.glasses.storage.PendingMail
         private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
@@ -76,8 +78,11 @@ class OpenMemoApp : Application() {
         )
         aboutMe = com.openmemo.glasses.ai.AboutMe(this) // before any AI request, which includes these facts
         val dataRoot = getExternalFilesDir(null) ?: filesDir // about-me.json, recordings/, notes/
-        memoryAgent = com.openmemo.glasses.ai.MemoryAgent(dataRoot, aboutMe)
-        driveSync = com.openmemo.glasses.storage.DriveSync(this, dataRoot)
+        googleAccess = com.openmemo.glasses.storage.GoogleAccess(this)
+        val gmail = com.openmemo.glasses.storage.GmailClient(googleAccess)
+        pendingMail = com.openmemo.glasses.storage.PendingMail(this, gmail)
+        memoryAgent = com.openmemo.glasses.ai.MemoryAgent(dataRoot, aboutMe, gmail, pendingMail)
+        driveSync = com.openmemo.glasses.storage.DriveSync(this, dataRoot, googleAccess)
         dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
         dayTimeline = com.openmemo.glasses.service.DayTimeline(this, recordings)
         dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline, aboutMe)
