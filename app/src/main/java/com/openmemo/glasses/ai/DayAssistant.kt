@@ -82,7 +82,9 @@ object DayAssistant {
             "the user met or talked with and what about. questions: at most 5 short questions whose answers would fill real " +
             "gaps (who an unnamed speaker was, what a vague item refers to, the outcome of something open), each with 2-4 " +
             "short likely answers in options, taken from the day's people, calendar invitees, names in the notes and the " +
-            "user's earlier answers, so the user can answer with one tap; never repeat a question already answered or skipped. Write in the language most of the notes are in."
+            "user's earlier answers, so the user can answer with one tap. Never ask again about a topic already answered " +
+            "or skipped, even reworded; an answer like \"don't know\" or \"not relevant\" closes that topic. Use the answers " +
+            "in the summary, tasks and people. With no real gaps left, return no questions. Write in the language most of the notes are in."
 
     /** The day digest: story, tasks, people, and questions to fill the gaps. */
     data class Digest(val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<Question>) {
