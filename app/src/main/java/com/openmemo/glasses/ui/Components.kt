@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,7 +93,7 @@ fun ScreenHeader(
 @Composable
 fun RoundIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).background(SurfaceCard).border(1.dp, CardLine, CircleShape).clickable(onClick = onClick),
+        Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape).background(SurfaceCard).border(1.dp, CardLine, CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, description, tint = TextMuted, modifier = Modifier.size(20.dp)) }
 }

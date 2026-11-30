@@ -54,6 +54,7 @@ import com.openmemo.glasses.data.TranscriptionEngine
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalUriHandler
 import com.openmemo.glasses.data.CommandMatcher
+import com.openmemo.glasses.ai.CommandModelState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
@@ -448,24 +449,31 @@ private fun CommandMatcherSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
     val scope = rememberCoroutineScope()
     val classifier = app.commandClassifier
-    var installed by remember { mutableStateOf(classifier.isInstalled()) }
+    val model by classifier.status.collectAsState()
+    val installed = model.state != CommandModelState.NOT_INSTALLED
     var status by remember { mutableStateOf("") }
     var testText by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch(Dispatchers.IO) {
             val imported = runCatching { classifier.import(uris) }
-            installed = classifier.isInstalled()
             status = imported.fold({ "Imported: ${it.joinToString()}" }, { "Import failed: ${it.message}" })
         }
     }
     GroupCard {
         ChoiceRow("Understand commands with", CommandMatcher.entries, s.commandMatcher, label = { it.label }) { v ->
             app.settingsStore.update { it.copy(commandMatcher = v) }
+            if (v == CommandMatcher.GEMMA && classifier.isInstalled()) classifier.warmUpInBackground()
         }
         if (s.commandMatcher == CommandMatcher.GEMMA) {
-            if (installed) Text("Model installed.", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
-            else GemmaModelInstructions()
+            val (line, color) = when (model.state) {
+                CommandModelState.NOT_INSTALLED -> "Off: the model isn't installed. Only the exact phrases work." to WarnAmber
+                CommandModelState.LOADING -> "Loading the model…" to TextMuted
+                CommandModelState.READY -> "On: the model decides between a command and the AI." to Accent
+                CommandModelState.FAILED -> "Off: the model failed (${model.error}). Only the exact phrases work." to DangerRed
+            }
+            Text(line, color = color, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+            if (!installed) GemmaModelInstructions()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import model files") }
             }
@@ -754,7 +762,7 @@ private fun AppLayoutSettings(app: OpenMemoApp) {
             app.settingsStore.update { it.copy(startTab = v) }
         }
     }
-    SectionLabel("Bottom bar (up to 5)")
+    SectionLabel("Bottom bar (up to 6)")
     GroupCard {
         val ordered = s.tabs + AppTab.entries.filter { it !in s.tabs }
         ordered.forEachIndexed { i, tab ->
@@ -781,7 +789,7 @@ private fun TabLayoutRow(app: OpenMemoApp, tab: AppTab, tabs: List<AppTab>) {
         if (tab != AppTab.HOME) {
             Switch(
                 checked = shown,
-                enabled = shown || tabs.size < 5,
+                enabled = shown || tabs.size < 6,
                 onCheckedChange = { on -> save(if (on) tabs + tab else tabs - tab) }
             )
         }

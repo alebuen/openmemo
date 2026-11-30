@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -88,7 +89,12 @@ private fun MeetingsSection(app: OpenMemoApp) {
                 "Long-press the temple and say \"record meeting\" (\"הקלט פגישה\"), or pick Record meeting on the glasses shortcuts panel. Say \"stop recording\" to finish.",
                 color = TextMuted, fontSize = 13.sp
             )
-            OutlinedButton(onClick = { app.recordings.startMeeting() }, modifier = Modifier.padding(vertical = 10.dp)) {
+            var title by rememberSaveable { mutableStateOf("") }
+            OutlinedTextField(
+                value = title, onValueChange = { title = it }, singleLine = true,
+                label = { Text("Title (optional)") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+            OutlinedButton(onClick = { app.recordings.startMeeting(title) }, modifier = Modifier.padding(vertical = 10.dp)) {
                 Text("Start from phone")
             }
         }
@@ -210,7 +216,7 @@ private fun DayQuestions(app: OpenMemoApp, meta: RecordingMeta, transcript: Stri
     }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            androidx.compose.material3.OutlinedTextField(
+            OutlinedTextField(
                 value = question, onValueChange = { question = it }, singleLine = true, enabled = !busy,
                 label = { Text("Ask about this") }, modifier = Modifier.weight(1f)
             )
