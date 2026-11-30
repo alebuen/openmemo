@@ -52,11 +52,9 @@ import com.openmemo.glasses.service.RecordingKind
 import kotlinx.coroutines.delay
 
 @Composable
-fun HomeScreen(app: OpenMemoApp, onOpenSettings: () -> Unit, onOpenTab: (AppTab) -> Unit) {
+fun HomeScreen(app: OpenMemoApp, onOpenTab: (AppTab) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenHeader("OpenMemo") {
-            IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Settings", tint = TextMuted) }
-        }
+        ScreenHeader("OpenMemo")
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassesCard(app)
             AiServiceCard(app, onClick = { onOpenTab(AppTab.AI) })

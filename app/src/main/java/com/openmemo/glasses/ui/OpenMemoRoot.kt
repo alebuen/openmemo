@@ -81,8 +81,9 @@ fun OpenMemoRoot(app: OpenMemoApp) {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalOpenSettings provides { pages.add(SettingsPage.HOME) }) {
             when (selected) {
-                AppTab.HOME -> HomeScreen(app, onOpenSettings = { pages.add(SettingsPage.HOME) }, onOpenTab = { selected = it })
+                AppTab.HOME -> HomeScreen(app, onOpenTab = { selected = it })
                 AppTab.AI -> AiScreen(app)
                 AppTab.RECORD -> RecordScreen(app)
                 AppTab.PROMPTER -> TeleprompterScreen(app)
@@ -91,6 +92,7 @@ fun OpenMemoRoot(app: OpenMemoApp) {
                     ScreenHeader("Notifications")
                     NotificationsScreen(app)
                 }
+            }
             }
         }
     }

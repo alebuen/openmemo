@@ -30,6 +30,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +57,16 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, actions: @Composab
         }
         Text(title, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         actions()
+        // Every tab's header (not the settings pages, which have Back) opens Settings.
+        val openSettings = LocalOpenSettings.current
+        if (onBack == null && openSettings != null) {
+            IconButton(onClick = openSettings) { Icon(Icons.Default.Settings, "Settings", tint = TextMuted) }
+        }
     }
 }
+
+/** Opens Settings; provided by the app's root around the tabs. */
+val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Rounded card holding a group of rows. */
 @Composable

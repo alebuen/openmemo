@@ -187,6 +187,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        ScreenHeader("Prompter")
         // 1. Live Lens Preview
         SectionCard("Glasses preview (line ${clampedPage + 1}/${lastLine + 1})") {
             Box(
