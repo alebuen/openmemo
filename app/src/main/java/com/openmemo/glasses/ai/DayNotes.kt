@@ -45,24 +45,32 @@ class DayNotes(private val recordings: RecordingManager, private val secrets: Se
         val day = recordings.recordings.value.firstOrNull { it.id == dayId } ?: return
         if (day.notes != null) {
             if (block.isNotBlank() && block !in judged) {
-                recordings.appendNotes(dayId, extract(key, block) ?: return)
+                val dayStart = com.openmemo.glasses.service.DayTimeline.startOfDay(day.startedAtMs)
+                recordings.appendNotes(dayId, extract(key, block, dayId, dayStart) ?: return)
                 judged += block
             }
             return
         }
         // First notes for this day: go through its whole transcript (it already holds [block]).
         val blocks = day.transcript.orEmpty().split("\n\n").filter { it.isNotBlank() }
-        val lines = blocks.map { extract(key, it) ?: return } // a failure leaves the day for the next try
+        val dayStart = com.openmemo.glasses.service.DayTimeline.startOfDay(day.startedAtMs)
+        val lines = blocks.map { extract(key, it, dayId, dayStart) ?: return } // a failure leaves the day for the next try
         judged += blocks
         recordings.setNotes(dayId, lines.flatten().sortedBy { it.take(10) }.joinToString("\n"))
         Log.i(TAG, "$dayId: ${lines.sumOf { it.size }} notes from ${blocks.size} blocks")
     }
 
     /** Null when OpenAI couldn't be reached after a few tries. */
-    private suspend fun extract(key: String, block: String): List<String>? {
+    private suspend fun extract(key: String, block: String, dayId: String, dayStart: Long): List<String>? {
+        // The phone played music, a podcast or a video meanwhile: the glasses heard it too.
+        val start = com.openmemo.glasses.service.DayTimeline.timeOf(dayStart, block.removePrefix("["))
+        val media = start?.let { recordings.mediaPercent(dayId, it, it + 10 * 60_000L) } ?: 0
+        val input = if (media >= MEDIA_HINT_PERCENT) "(The phone was playing music, a podcast or a video for about $media% " +
+            "of this excerpt and the glasses heard it: ignore song lyrics and anything said in that media; keep only " +
+            "the user's own conversations.)\n$block" else block
         repeat(3) { attempt ->
             try {
-                return DayAssistant.extractNotes(key, block)
+                return DayAssistant.extractNotes(key, input)
             } catch (e: IOException) {
                 Log.w(TAG, "notes failed (try ${attempt + 1}): ${e.message}")
                 delay(30_000L)
@@ -73,5 +81,6 @@ class DayNotes(private val recordings: RecordingManager, private val secrets: Se
 
     private companion object {
         const val TAG = "OpenMemoNotes"
+        const val MEDIA_HINT_PERCENT = 20
     }
 }

@@ -72,10 +72,42 @@ class RecordingManager(
     init {
         glassesMemory.onCallRecorded = { startMs, file, durationMs -> importPart(1, startMs, file, durationMs) }
     }
+
+    /**
+     * Notes the minutes in which the phone played music, a podcast or a video while Memo Memory recorded
+     * (media.txt in the day's folder, one minute per line), so the notes can ignore what the media said.
+     */
+    private suspend fun watchMedia() {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        var lastMinute = 0L
+        while (true) {
+            delay(5_000L)
+            val rec = _active.value ?: continue
+            if (rec.kind != RecordingKind.ALL_DAY || !audio.isMusicActive) continue
+            val minute = System.currentTimeMillis() / 60_000L
+            if (minute == lastMinute) continue
+            lastMinute = minute
+            File(dirOf(rec.id).apply { mkdirs() }, MEDIA_LIST).appendText("$minute\n")
+        }
+    }
+
+    /** Percent of the minutes from [fromMs] to [toMs] in which the phone played media (see [watchMedia]). */
+    fun mediaPercent(recordingId: String, fromMs: Long, toMs: Long): Int {
+        val f = File(dirOf(recordingId), MEDIA_LIST)
+        if (!f.exists() || toMs <= fromMs) return 0
+        val from = fromMs / 60_000L
+        val to = toMs / 60_000L
+        val active = f.readLines().mapNotNull { it.toLongOrNull() }.count { it in from..to }
+        return (active * 100 / (to - from + 1)).toInt().coerceAtMost(100)
+    }
     /** Called for every finished part (upload it). */
     var onPartFinished: ((meta: RecordingMeta, file: File, part: Int, lastPart: Boolean, partDurationMs: Long) -> Unit)? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        scope.launch { watchMedia() } // after [scope] exists
+    }
     private val rootDir = (context.getExternalFilesDir("recordings") ?: File(context.filesDir, "recordings")).apply { mkdirs() }
 
     private val _active = MutableStateFlow<ActiveRecording?>(null)
@@ -497,6 +529,7 @@ class RecordingManager(
         /** Days to keep a day's raw transcript after its notes are made. */
         const val KEEP_RAW_TRANSCRIPT_DAYS = 7
         private const val TRANSCRIBED_LIST = "transcribed-parts.txt"
+        private const val MEDIA_LIST = "media.txt"
 
         /** Meetings are AAC (.m4a); all-day audio from the glasses is Ogg Opus (.ogg). */
         fun audioMimeType(file: File) = if (file.extension == "ogg") "audio/ogg" else "audio/mp4"

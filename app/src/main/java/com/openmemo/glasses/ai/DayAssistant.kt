@@ -34,7 +34,7 @@ object DayAssistant {
         "You keep the user's notes from what their smart glasses heard. From the transcript excerpt, keep only what " +
             "is worth remembering later: decisions, tasks and promises, appointments and dates, numbers, names and " +
             "who said what that matters, ideas, problems, anything the user would want to look up. Skip small talk, " +
-            "greetings, TV/radio/background, and speech-recognition nonsense. Write each item as one short line " +
+            "greetings, TV/radio/music/podcasts/background, and speech-recognition nonsense. Write each item as one short line " +
             "\"- [HH:mm] …\" (the excerpt's time) in the language that was spoken. If nothing is worth keeping, " +
             "answer exactly NONE."
 
