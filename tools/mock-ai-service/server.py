@@ -11,6 +11,7 @@ import math
 import os
 import random
 import secrets
+import shutil
 import struct
 import uuid
 import wave
@@ -95,9 +96,8 @@ def make_tone_wav(seconds=1.5, freq=660.0, rate=16000):
     return buf.getvalue()
 
 
-def make_speech(transcript):
+def say_wav(transcript):
     """Speaks the transcript with the macOS `say` voice (Carmit for Hebrew, Samantha otherwise)."""
-    audio_id = uuid.uuid4().hex[:12]
     voice = "Carmit" if any("\u0590" <= ch <= "\u05ff" for ch in transcript) else "Samantha"
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "speech.wav")
@@ -106,9 +106,15 @@ def make_speech(transcript):
             check=True,
         )
         with open(out, "rb") as f:
-            data = f.read()
-        with wave.open(out, "rb") as w:
-            duration_ms = int(w.getnframes() * 1000 / w.getframerate())
+            return f.read()
+
+
+def make_speech(transcript):
+    """A `speech` object: spoken audio on macOS, a short tone elsewhere."""
+    audio_id = uuid.uuid4().hex[:12]
+    data = say_wav(transcript) if shutil.which("say") else make_tone_wav()
+    with wave.open(io.BytesIO(data), "rb") as w:
+        duration_ms = int(w.getnframes() * 1000 / w.getframerate())
     state["audio"][audio_id] = data
     return {
         "audioUrl": f"{state['base_url']}/audio/{audio_id}.wav",

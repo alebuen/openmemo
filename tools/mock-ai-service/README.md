@@ -37,7 +37,7 @@ Every frame in and out, plus every audio/upload HTTP hit, is logged to stdout as
 - `ack` event: drops queued events with `seq <= n`. Unacked events stay queued and are resent on reconnect. Events produced while the phone is offline are queued too.
 - `settings.update`: stored and echoed back.
 - `recording.uploadUrl` returns `PUT http://<host>/upload/<token>`. The file is saved as `uploads/<recordingId>_<fileName>`. `recording.confirm` returns ok only after the file is stored. The `recording.uploaded` event with `lastPart:true` on a `meeting` triggers a text+voice `reply` whose `requestId` is the `recordingId` and which carries a fake summary.
-- Voice: `speech.audioUrl` points to `GET /audio/<id>.wav`, a generated sine tone (`format: "wav"`, `durationMs` matches the clip).
+- Voice: `speech.audioUrl` points to `GET /audio/<id>.wav`, speech from the macOS `say` command, or a short sine tone where `say` is missing (`format: "wav"`, `durationMs` matches the clip).
 - Some replies are in Hebrew (e.g. `מחר: 09:00 סטנדאפ`).
 - `seq` is monotonic for the life of the process. A restart resets it to 0 and clears the queue, so clear the app's stored `lastSeq` after restarting the mock.
 
