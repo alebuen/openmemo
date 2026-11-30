@@ -1,6 +1,15 @@
 package com.openmemo.glasses.ai
 
 import android.content.Context
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import com.openmemo.glasses.MainActivity
+import androidx.core.app.NotificationCompat
+import android.content.Intent
+import android.app.PendingIntent
+import android.app.NotificationManager
+import android.app.NotificationChannel
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -49,6 +58,9 @@ class ReplyPlayer(
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
     private val queue = ArrayDeque<Pair<AiReply, Boolean>>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val urgentArrived = Channel<Unit>(Channel.CONFLATED)
+    /** Only one piece of audio at a time, whether it comes from the queue or from Replay. */
+    private val audioLock = Mutex()
     /** Stops the audio that is playing right now (set while playing, main thread only). */
     private var stopCurrent: (() -> Unit)? = null
     private var closeDisplayJob: Job? = null
@@ -75,7 +87,10 @@ class ReplyPlayer(
         synchronized(queue) {
             if (reply.urgent) queue.addFirst(reply to late) else queue.addLast(reply to late)
         }
-        if (reply.urgent) stopCurrentAudio()
+        if (reply.urgent) {
+            stopCurrentAudio()
+            urgentArrived.trySend(Unit)
+        }
         wake.trySend(Unit)
     }
 
@@ -102,20 +117,48 @@ class ReplyPlayer(
             tones.startTone(ToneGenerator.TONE_PROP_ACK, 220)
             delay(400)
         }
-        if (reply.hasText) showAnswer(reply.title, reply.text!!)
+        // §7: without the glasses the reply stays in the AI tab and the phone says so.
+        if (!glassesReady()) postNotification(reply)
+        var shown = reply.hasText && showAnswer(reply.title, reply.text!!)
         val played = settingsStore.settings.value.aiPlayVoice && reply.audioUrl != null && playAudio(reply.audioUrl)
         // Voice-only reply that couldn't be heard (voice off or download failed): show what it said.
-        if (!played && !reply.hasText && reply.transcript != null) showAnswer(reply.title, reply.transcript)
+        if (!played && !reply.hasText && reply.transcript != null) shown = showAnswer(reply.title, reply.transcript)
+        if (shown && !played) holdForReading()
     }
 
-    private suspend fun showAnswer(title: String?, text: String) {
-        if (!settingsStore.settings.value.aiShowText || !glassesReady()) return
+    /** Silent replies stay on the lens long enough to read before the next one, unless that one is urgent. */
+    private suspend fun holdForReading() {
+        urgentArrived.tryReceive()
+        if (synchronized(queue) { queue.firstOrNull()?.first?.urgent } == true) return
+        withTimeoutOrNull(READ_HOLD_MS) { urgentArrived.receive() }
+    }
+
+    private fun postNotification(reply: AiReply) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "AI replies", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(reply.title ?: "AI reply")
+            .setContentText(reply.text ?: reply.transcript)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(reply.replyId.hashCode(), notification)
+    }
+
+    /** Returns false when nothing was put on the lens. */
+    private suspend fun showAnswer(title: String?, text: String): Boolean {
+        if (!settingsStore.settings.value.aiShowText || !glassesReady()) return false
         if (GlassesDisplayOwner.busyWith != null) {
             transport.showTextOnGlasses(text, title ?: "AI", useNotificationChannel = true)
-            return
+        } else {
+            renderPage(title ?: "AI", text)
+            scheduleCloseDisplay()
         }
-        renderPage(title ?: "AI", text)
-        scheduleCloseDisplay()
+        return true
     }
 
     /** One full screen on the glasses (teleprompter view, 8 rows x 36 chars), updated in place. */
@@ -158,7 +201,9 @@ class ReplyPlayer(
 
     private fun glassesReady() = transport.status.value.state == ConnectionState.CONNECTED
 
-    private suspend fun playAudio(url: String): Boolean {
+    private suspend fun playAudio(url: String): Boolean = audioLock.withLock { playAudioNow(url) }
+
+    private suspend fun playAudioNow(url: String): Boolean {
         val file = runCatching { download(url) }.getOrElse {
             Log.w(TAG, "audio download failed: ${it.message}")
             return false
@@ -210,6 +255,8 @@ class ReplyPlayer(
     private companion object {
         const val TAG = "OpenMemoReplies"
         const val DISPLAY_HOLD_MS = 15_000L
+        const val READ_HOLD_MS = 6_000L
+        const val CHANNEL_ID = "openmemo_ai_replies"
         const val PAGE_CHARS = 36
         const val PAGE_ROWS = 8
         const val FOCUS_BOX_FIRST_ROW = 3

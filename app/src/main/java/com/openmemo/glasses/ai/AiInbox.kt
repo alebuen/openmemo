@@ -33,8 +33,9 @@ class AiInbox(context: Context) {
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<InboxItem>> = _items.asStateFlow()
 
+    /** Ids are unique: adding an existing id replaces that item (the AI list is keyed by id). */
     @Synchronized
-    fun add(item: InboxItem) = save((_items.value + item).takeLast(MAX_ITEMS))
+    fun add(item: InboxItem) = save((_items.value.filterNot { it.id == item.id } + item).takeLast(MAX_ITEMS))
 
     @Synchronized
     fun updateRequest(requestId: String, transform: (InboxItem) -> InboxItem) =

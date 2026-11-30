@@ -1,6 +1,8 @@
 package com.openmemo.glasses.ai
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.util.Log
 import com.openmemo.glasses.data.SecretStore
@@ -82,7 +84,20 @@ class AiServiceClient(
 
     init {
         // Single in-order consumer for events and service requests.
-        scope.launch { for (frame in incoming) handleFrame(frame) }
+        scope.launch {
+            // Frames come from the network: one bad frame must not stop all later events. A failed event
+            // is not acked.
+            for (frame in incoming) {
+                runCatching { handleFrame(frame) }.onFailure { log("bad frame: ${it.message}") }
+            }
+        }
+        // Don't sit out the backoff when the network comes back (protocol §2).
+        context.getSystemService(ConnectivityManager::class.java)
+            .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (_status.value.state == AiLinkState.OFFLINE) restart()
+                }
+            })
     }
 
     /** (Re)starts the connection loop with the current URL and key. */
