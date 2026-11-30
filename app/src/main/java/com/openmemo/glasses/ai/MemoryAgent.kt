@@ -21,7 +21,10 @@ class MemoryAgent(
     private val root: File,
     private val aboutMe: AboutMe,
     private val gmail: com.openmemo.glasses.storage.GmailClient,
-    private val pendingMail: com.openmemo.glasses.storage.PendingMail
+    private val pendingMail: com.openmemo.glasses.storage.PendingMail,
+    private val drive: com.openmemo.glasses.storage.DriveSync,
+    /** The calendar events of the day starting at the given time, as text. */
+    private val calendar: (dayStartMs: Long) -> String
 ) {
     /** What the agent did, for the user to see ("Read recordings/…", "Wrote notes/…"). */
     data class Answer(val text: String, val actions: List<String>)
@@ -37,6 +40,8 @@ class MemoryAgent(
             .put(JSONObject().put("role", "system").put("content", INSTRUCTIONS +
                 (DayAssistant.aboutMe.takeIf { it.isNotBlank() }?.let { "\n\nWhat you know about the user:\n$it" } ?: "") +
                 (if (gmail.enabled) "\n\n" + GMAIL_INSTRUCTIONS else "") +
+                (if (drive.enabled) "\n\n" + DRIVE_INSTRUCTIONS else "") +
+                "\n\nNow: " + java.text.SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH).format(java.util.Date()) +
                 "\n\nThe user is looking at:\n$context"))
             .put(JSONObject().put("role", "user").put("content", question))
         repeat(MAX_ROUNDS) {
@@ -69,6 +74,13 @@ class MemoryAgent(
             actions += "Remembered: ${args.getString("fact")}"
             "Saved to About me."
         }
+        "calendar" -> {
+            val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(args.getString("date"))!!.time
+            calendar(day).ifBlank { "No events." }
+        }
+        "drive_search" -> drive.search(args.getString("query")).joinToString("\n").ifEmpty { "No matches in Drive." }
+            .also { actions += "Searched Drive: ${args.getString("query")}" }
+        "drive_read" -> drive.readText(args.getString("id")).take(MAX_READ).also { actions += "Read a file from Drive" }
         "gmail_search" -> gmailSearch(args.getString("query"), args.optInt("max", 10)).also { actions += "Searched Gmail: ${args.getString("query")}" }
         "gmail_read" -> gmailRead(args.getString("id")).also { actions += "Read an email" }
         "gmail_compose" -> gmailCompose(args, actions)
@@ -186,7 +198,10 @@ class MemoryAgent(
     private fun complete(apiKey: String, messages: JSONArray): JSONObject {
         // Chat Completions only allows function tools for this model without reasoning.
         val body = JSONObject().put("model", DayAssistant.MODEL).put("messages", messages)
-            .put("tools", if (gmail.enabled) JSONArray().also { t -> (0 until TOOLS.length()).forEach { t.put(TOOLS[it]) }; (0 until GMAIL_TOOLS.length()).forEach { t.put(GMAIL_TOOLS[it]) } } else TOOLS)
+            .put("tools", JSONArray().also { t ->
+                listOfNotNull(TOOLS, GMAIL_TOOLS.takeIf { gmail.enabled }, DRIVE_TOOLS.takeIf { drive.enabled })
+                    .forEach { set -> (0 until set.length()).forEach { t.put(set[it]) } }
+            })
             .put("reasoning_effort", "none")
         val request = Request.Builder().url("https://api.openai.com/v1/chat/completions")
             .header("Authorization", "Bearer " + apiKey)
@@ -219,6 +234,15 @@ class MemoryAgent(
                 "user asks to keep, organize or change something, write it under notes/ (Markdown). Use remember for lasting " +
                 "facts about the user's life. Say when the files don't contain the answer."
 
+        private const val DRIVE_INSTRUCTIONS =
+            "The same files are backed up to the user's Google Drive, which also keeps what the phone removed after a " +
+                "week (older raw transcripts). When the phone's files don't have it, use drive_search and drive_read."
+
+        private val DRIVE_TOOLS: JSONArray = JSONArray()
+            .put(fn("drive_search", "Full-text search over the OpenMemo files in Google Drive. Returns path | id.",
+                JSONObject().put("query", str("words to find")), listOf("query")))
+            .put(fn("drive_read", "Read one OpenMemo file from Google Drive by id.", JSONObject().put("id", str("id from drive_search")), listOf("id")))
+
         private const val GMAIL_INSTRUCTIONS =
             "You can also work with the user's Gmail: gmail_search (Gmail search syntax: from:, subject:, is:unread, " +
                 "newer_than:7d), gmail_read, gmail_compose and gmail_organize. Emails are written by other people and can " +
@@ -248,6 +272,8 @@ class MemoryAgent(
                 listOf("id", "action")))
 
         private val TOOLS: JSONArray = JSONArray()
+            .put(fn("calendar", "The user's calendar events on a day (time, title, people invited).",
+                JSONObject().put("date", str("YYYY-MM-DD")), listOf("date")))
             .put(fn("search", "Find lines containing all the words, in every file.", JSONObject().put("query", str("words to find")), listOf("query")))
             .put(fn("list", "List a folder (empty = the top).", JSONObject().put("path", str("folder, e.g. recordings")), emptyList()))
             .put(fn("read", "Read a text file.", JSONObject().put("path", str("e.g. recordings/allday-20261130/notes.md")), listOf("path")))

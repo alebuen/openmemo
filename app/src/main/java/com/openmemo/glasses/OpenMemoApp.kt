@@ -81,8 +81,14 @@ class OpenMemoApp : Application() {
         googleAccess = com.openmemo.glasses.storage.GoogleAccess(this)
         val gmail = com.openmemo.glasses.storage.GmailClient(googleAccess)
         pendingMail = com.openmemo.glasses.storage.PendingMail(this, gmail)
-        memoryAgent = com.openmemo.glasses.ai.MemoryAgent(dataRoot, aboutMe, gmail, pendingMail)
         driveSync = com.openmemo.glasses.storage.DriveSync(this, dataRoot, googleAccess)
+        memoryAgent = com.openmemo.glasses.ai.MemoryAgent(dataRoot, aboutMe, gmail, pendingMail, driveSync) { day ->
+            com.openmemo.glasses.service.DayCalendar.events(this, day, day + 24 * 3600_000L).joinToString("\n") { e ->
+                "${com.openmemo.glasses.service.DayTimeline.hm(e.startMs)}-${com.openmemo.glasses.service.DayTimeline.hm(e.endMs)} ${e.title}" +
+                    if (e.people.isNotEmpty()) " (with ${e.people.joinToString()})" else ""
+            }
+        }
+        recordings.mayDelete = driveSync::mayDelete
         dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
         dayTimeline = com.openmemo.glasses.service.DayTimeline(this, recordings)
         dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline, aboutMe)

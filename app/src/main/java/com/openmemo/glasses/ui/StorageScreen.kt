@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,9 +35,9 @@ fun StorageSettings(app: OpenMemoApp) {
         needsConsent?.let { consent.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
     }
     Text(
-        "Copies About me and each day's notes, summary, timeline and transcript to an \"OpenMemo\" folder in your " +
-            "Google Drive, with the Google account on this phone. The app can only see the files it puts there. " +
-            "Audio stays on the phone.",
+        "Keeps About me, each day's notes, summary, timeline and transcript, and the recordings' audio in an " +
+            "\"OpenMemo\" folder in your Google Drive, with the Google account on this phone. The app can only see the " +
+            "files it puts there. The phone frees space after a week; Drive keeps everything, and the AI looks there too.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
     )
     GroupCard {
@@ -47,6 +48,12 @@ fun StorageSettings(app: OpenMemoApp) {
             else -> "Not connected yet"
         }) { app.driveSync.setEnabled(it) }
         if (st.enabled) {
+            RowDivider()
+            var audio by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.driveSync.audioBackup) }
+            SwitchRow("Also keep the recordings' audio", audio, subtitle = "About 7 MB per recorded hour") { on ->
+                app.driveSync.audioBackup = on
+                audio = on
+            }
             RowDivider()
             Column(Modifier.padding(vertical = 8.dp)) {
                 Text(

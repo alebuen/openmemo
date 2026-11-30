@@ -45,7 +45,8 @@ class DriveSync(private val context: Context, private val root: File, private va
     private val mutex = Mutex()
     private val prefs = context.getSharedPreferences("drive_sync", Context.MODE_PRIVATE)
     private val indexFile = File(context.filesDir, "drive-index.json")
-    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build() // audio parts are a few MB
     private val _state = MutableStateFlow(DriveSyncState(enabled = prefs.getBoolean("enabled", false), lastSyncMs = prefs.getLong("last_sync", 0L)))
     val state: StateFlow<DriveSyncState> = _state.asStateFlow()
 
@@ -113,7 +114,9 @@ class DriveSync(private val context: Context, private val root: File, private va
             indexFile.writeText(index.toString())
             uploaded++
         }
-        for (rel in index.keys().asSequence().toList() - present) {
+        // Only the AI's deleted notes follow to Drive's trash. Old audio and raw transcripts the phone cleans up
+        // stay in Drive: that is the archive.
+        for (rel in (index.keys().asSequence().toList() - present).filter { it.startsWith("notes/") }) {
             call(Request.Builder().url("$API/files/${index.getJSONObject(rel).getString("id")}?fields=id")
                 .patch(JSONObject().put("trashed", true).toString().toRequestBody(JSON)), token)
             index.remove(rel)
@@ -140,7 +143,7 @@ class DriveSync(private val context: Context, private val root: File, private va
             val files = res.optJSONArray("files") ?: org.json.JSONArray()
             for (i in 0 until files.length()) {
                 val f = files.getJSONObject(i)
-                val rel = byId[f.getString("id")] ?: continue
+                val rel = byId[f.getString("id")]?.takeIf { File(it).extension in TEXT } ?: continue
                 val entry = index.getJSONObject(rel)
                 if (entry.optString("remote") == f.getString("modifiedTime")) continue // our own upload
                 val local = File(root, rel)
@@ -157,10 +160,55 @@ class DriveSync(private val context: Context, private val root: File, private va
     }
 
     /** Text the AI and the user wrote: notes, digests, timelines, transcripts, About me, the AI's files. No audio. */
-    private fun syncedFiles(): List<File> = root.walkTopDown()
-        .filter { it.isFile && it.extension in setOf("md", "json", "txt") && it.name !in LOCAL_ONLY }
-        .filter { com.openmemo.glasses.ai.MemoryAgent.isUserData(it.relativeTo(root).path) }
-        .toList()
+    private fun syncedFiles(): List<File> {
+        val settled = System.currentTimeMillis() - AUDIO_SETTLED_MS
+        return root.walkTopDown()
+            .filter { it.isFile && it.name !in LOCAL_ONLY && com.openmemo.glasses.ai.MemoryAgent.isUserData(it.relativeTo(root).path) }
+            // Audio parts once finished (the one being recorded keeps growing), when audio backup is on.
+            .filter { it.extension in TEXT || (it.extension in AUDIO && audioBackup && it.lastModified() < settled) }
+            .toList()
+    }
+
+    /**
+     * For the memory agent: full-text search over the app's files in Drive (old transcripts the phone no
+     * longer keeps included). Returns "path | Drive id" lines. Blocking.
+     */
+    fun search(query: String): List<String> {
+        val token = kotlinx.coroutines.runBlocking { access.token(interactive = false) } ?: throw IOException("Google Drive isn't connected")
+        val q = "fullText contains '${query.replace("\\", "\\\\").replace("'", "\\'")}' and trashed = false and " +
+            "mimeType != 'application/vnd.google-apps.folder'"
+        val res = JSONObject(call(Request.Builder().url("$API/files?q=${java.net.URLEncoder.encode(q, "UTF-8")}" +
+            "&fields=files(id,name,modifiedTime)&pageSize=30").get(), token))
+        val index = index()
+        val byId = index.keys().asSequence().associateBy { index.getJSONObject(it).getString("id") }
+        val files = res.optJSONArray("files") ?: return emptyList()
+        return (0 until files.length()).map { files.getJSONObject(it) }.map { f -> "${byId[f.getString("id")] ?: f.getString("name")} | ${f.getString("id")}" }
+    }
+
+    /** For the memory agent: the text of one of the app's files in Drive, by its Drive id. Blocking. */
+    fun readText(id: String): String {
+        val token = kotlinx.coroutines.runBlocking { access.token(interactive = false) } ?: throw IOException("Google Drive isn't connected")
+        val meta = JSONObject(call(Request.Builder().url("$API/files/$id?fields=name").get(), token))
+        if (File(meta.getString("name")).extension !in TEXT) return "Not a text file (audio can't be read)."
+        return call(Request.Builder().url("$API/files/$id?alt=media").get(), token)
+    }
+
+    val enabled: Boolean get() = _state.value.enabled
+
+    /** Also back up recordings' audio (about 7 MB per recorded hour). */
+    var audioBackup: Boolean
+        get() = prefs.getBoolean("audio", true)
+        set(on) { prefs.edit().putBoolean("audio", on).apply(); _state.value = _state.value.copy() }
+
+    /**
+     * Whether the phone may delete [file] to free space: always when Drive backup is off, else only once
+     * Drive has its current version.
+     */
+    fun mayDelete(file: File): Boolean {
+        if (!_state.value.enabled || (file.extension in AUDIO && !audioBackup)) return true
+        val entry = index().optJSONObject(file.relativeTo(root).path) ?: return false
+        return entry.getLong("modified") >= file.lastModified()
+    }
 
     private fun index(): JSONObject = if (indexFile.exists()) JSONObject(indexFile.readText()) else JSONObject()
 
@@ -207,7 +255,7 @@ class DriveSync(private val context: Context, private val root: File, private va
     }
 
     private fun mime(file: File) = when (file.extension) {
-        "md" -> "text/markdown"; "json" -> "application/json"; else -> "text/plain"
+        "md" -> "text/markdown"; "json" -> "application/json"; "ogg" -> "audio/ogg"; "m4a" -> "audio/mp4"; else -> "text/plain"
     }
 
     private companion object {
@@ -216,6 +264,10 @@ class DriveSync(private val context: Context, private val root: File, private va
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
         const val ROOT_FOLDER = "OpenMemo"
         const val INTERVAL_MS = 30 * 60_000L
+        val TEXT = setOf("md", "json", "txt")
+        val AUDIO = setOf("ogg", "m4a")
+        /** An audio part untouched this long is finished. */
+        const val AUDIO_SETTLED_MS = 5 * 60_000L
         val JSON = "application/json; charset=UTF-8".toMediaType()
         /** App bookkeeping, not the user's data. */
         val LOCAL_ONLY = setOf("meta.json", "transcribed-parts.txt", "media.txt")

@@ -374,6 +374,9 @@ class RecordingManager(
      * Frees storage: audio older than [KEEP_AUDIO_DAYS] is deleted once its text is saved (the transcript
      * stays). Audio that hasn't been transcribed yet is kept until it is.
      */
+    /** Asked before a file is deleted to free space; external storage keeps it until it has a copy. */
+    @Volatile var mayDelete: (File) -> Boolean = { true }
+
     fun deleteOldAudio() {
         val cutoff = System.currentTimeMillis() - KEEP_AUDIO_DAYS * 24 * 3600_000L
         var freed = 0L
@@ -384,12 +387,13 @@ class RecordingManager(
                 meta.transcript != null -> old
                 else -> emptyList()
             }
-            transcribed.forEach { freed += it.length(); it.delete() }
+            transcribed.filter { mayDelete(it) }.forEach { freed += it.length(); it.delete() }
         }
         if (freed > 0) Log.i(TAG, "deleted ${freed / 1_000_000} MB of transcribed audio older than $KEEP_AUDIO_DAYS days")
         // A day's raw transcript is short-term: once its notes are made, only the notes stay.
         val rawCutoff = System.currentTimeMillis() - KEEP_RAW_TRANSCRIPT_DAYS * 24 * 3600_000L
         _recordings.value.filter { it.kind == RecordingKind.ALL_DAY && it.startedAtMs < rawCutoff && it.notes != null && it.transcript != null }
+            .filter { mayDelete(File(File(rootDir, it.id), "transcript.txt")) }
             .forEach { day ->
                 File(File(rootDir, day.id), "transcript.txt").delete()
                 updateMeta(day.id) { it.copy(transcript = null) }
