@@ -37,7 +37,9 @@ class TranscriptionManager(
         data class Recording(val id: String) : Job()
         data class Part(val id: String, val file: File) : Job()
     }
-    private val queue = Channel<Job>(Channel.UNLIMITED)
+    /** Waiting jobs; see [nextJob] for the order. */
+    private val pending = mutableListOf<Job>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
     /** Part files queued or running, so a part is never transcribed twice. */
     private val queuedParts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var cancelCurrent: AtomicBoolean? = null
@@ -50,9 +52,12 @@ class TranscriptionManager(
 
     init {
         scope.launch {
-            for (job in queue) when (job) {
-                is Job.Recording -> runJob(job.id)
-                is Job.Part -> runPartJob(job.id, job.file)
+            while (true) {
+                when (val job = nextJob()) {
+                    null -> wake.receive()
+                    is Job.Recording -> runJob(job.id)
+                    is Job.Part -> runPartJob(job.id, job.file)
+                }
             }
         }
     }
@@ -60,12 +65,27 @@ class TranscriptionManager(
     fun enqueue(meta: RecordingMeta) {
         if (_status.value[meta.id]?.startsWith("Transcribing") == true) return
         setStatus(meta.id, "Waiting to transcribe")
-        queue.trySend(Job.Recording(meta.id))
+        add(Job.Recording(meta.id))
+    }
+
+    private fun add(job: Job) {
+        synchronized(pending) { pending += job }
+        wake.trySend(Unit)
+    }
+
+    /**
+     * Whole recordings (meetings, calls, "Transcribe" taps) first, then the newest Memo Memory part,
+     * so what was just said shows up next even with a backlog of older days.
+     */
+    private fun nextJob(): Job? = synchronized(pending) {
+        val job = pending.firstOrNull { it is Job.Recording }
+            ?: pending.filterIsInstance<Job.Part>().maxByOrNull { partStartMs(it.file) }
+        job?.also { pending.remove(it) }
     }
 
     /** Transcribes one finished Memo Memory part and appends it, with its time, to the day's transcript. */
     fun enqueuePart(meta: RecordingMeta, file: File) {
-        if (queuedParts.add(file.absolutePath)) queue.trySend(Job.Part(meta.id, file))
+        if (queuedParts.add(file.absolutePath)) add(Job.Part(meta.id, file))
     }
 
     /** Queues every Memo Memory part that isn't transcribed yet (the queue doesn't survive app restarts). */

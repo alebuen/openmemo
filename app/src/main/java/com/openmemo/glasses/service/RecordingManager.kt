@@ -174,8 +174,9 @@ class RecordingManager(
     @Synchronized
     fun appendTranscript(recordingId: String, startedAtMs: Long, text: String) {
         val line = "[" + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(startedAtMs)) + "] " + text
-        val current = metaOf(recordingId)?.transcript.orEmpty()
-        attachTranscript(recordingId, if (current.isBlank()) line else current + "\n\n" + line)
+        // Parts are transcribed newest first: keep the day's blocks in time order ("[HH:mm]" sorts as text).
+        val blocks = metaOf(recordingId)?.transcript.orEmpty().split("\n\n").filter { it.isNotBlank() } + line
+        attachTranscript(recordingId, blocks.sortedBy { it.take(7) }.joinToString("\n\n"))
     }
 
     fun attachTranscript(recordingId: String, transcript: String) {
