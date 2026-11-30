@@ -95,6 +95,15 @@ class GlassesForegroundService : Service() {
                 "com.openmemo.glasses.DEBUG_DIGEST" -> if (isDebuggable()) {
                     app.dayDigests.refreshNow(com.openmemo.glasses.service.DayTimeline.startOfDay(System.currentTimeMillis()))
                 }
+                // --es q "question": asks the memory agent; the answer and its actions go to logcat (OpenMemoAgent).
+                "com.openmemo.glasses.DEBUG_ASK" -> if (isDebuggable()) {
+                    val q = intent.getStringExtra("q").orEmpty()
+                    kotlin.concurrent.thread(name = "debug-ask") {
+                        val key = app.secretStore.speechApiKey(com.openmemo.glasses.data.SpeechProvider.OPENAI)
+                        val a = runCatching { app.memoryAgent.ask(key, q, "debug") }
+                        android.util.Log.i("OpenMemoAgent", a.fold({ "answer: ${it.text} | actions: ${it.actions}" }, { "failed: ${it.message}" }))
+                    }
+                }
                 "com.openmemo.glasses.DEBUG_MEMORY" -> if (isDebuggable()) {
                     // --ez on true|false: Memo Memory (all-day recording), as the glasses' own switch does
                     (application as OpenMemoApp).recordings.setAllDayEnabled(intent.getBooleanExtra("on", false))
@@ -164,6 +173,7 @@ class GlassesForegroundService : Service() {
                 addAction("com.openmemo.glasses.DEBUG_MEMORY")
                 addAction("com.openmemo.glasses.DEBUG_VOICE_VIEW")
                 addAction("com.openmemo.glasses.DEBUG_DIGEST")
+                addAction("com.openmemo.glasses.DEBUG_ASK")
                 addAction("com.openmemo.glasses.DEBUG_TRANSCRIBE")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)

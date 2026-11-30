@@ -87,6 +87,8 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.android.gms:play-services-auth:21.2.0") // Google Drive sign-in with the phone's account
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // EmbeddingGemma on the phone, for understanding spoken commands (model files are imported by the user).
     implementation("com.google.ai.edge.localagents:localagents-rag:0.3.0")

@@ -48,6 +48,8 @@ class OpenMemoApp : Application() {
     lateinit var dayTimeline: com.openmemo.glasses.service.DayTimeline
     lateinit var dayDigests: com.openmemo.glasses.ai.DayDigests
     lateinit var aboutMe: com.openmemo.glasses.ai.AboutMe
+    lateinit var memoryAgent: com.openmemo.glasses.ai.MemoryAgent
+    lateinit var driveSync: com.openmemo.glasses.storage.DriveSync
         private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
@@ -73,6 +75,9 @@ class OpenMemoApp : Application() {
             settingsStore, secretStore, recordings, com.openmemo.glasses.transcription.WhisperModels(this)
         )
         aboutMe = com.openmemo.glasses.ai.AboutMe(this) // before any AI request, which includes these facts
+        val dataRoot = getExternalFilesDir(null) ?: filesDir // about-me.json, recordings/, notes/
+        memoryAgent = com.openmemo.glasses.ai.MemoryAgent(dataRoot, aboutMe)
+        driveSync = com.openmemo.glasses.storage.DriveSync(this, dataRoot)
         dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
         dayTimeline = com.openmemo.glasses.service.DayTimeline(this, recordings)
         dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline, aboutMe)

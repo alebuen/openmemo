@@ -364,33 +364,33 @@ private fun GapQuestion(question: DayAssistant.Digest.Question, onSkip: () -> Un
 }
 
 
-/** Ask about the day or summarize it, with the timeline (people, details, importance) as context. */
+/** Ask or tell the memory agent: it searches all days and notes, and can keep notes for the user. */
 @Composable
 private fun DayAsk(app: OpenMemoApp, day: Long, dayMeta: RecordingMeta?) {
-    val meta = dayMeta ?: return
-    val text = meta.transcript ?: meta.notes?.takeIf { it.isNotBlank() } ?: return
     val key = app.secretStore.speechApiKey(SpeechProvider.OPENAI)
     if (key.isEmpty()) return
     var question by remember(day) { mutableStateOf("") }
-    var answer by remember(day) { mutableStateOf("") }
+    var answer by remember(day) { mutableStateOf<com.openmemo.glasses.ai.MemoryAgent.Answer?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun run(q: String, isSummary: Boolean) {
+    fun run(q: String) {
         busy = true
-        answer = if (isSummary) "Summarizing…" else "Thinking…"
+        answer = com.openmemo.glasses.ai.MemoryAgent.Answer("Looking through your memory…", emptyList())
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { DayAssistant.ask(key, meta.title, text, q, app.dayTimeline.contextText(day)) }
-            }
-            result.onSuccess { if (isSummary) app.recordings.attachSummary(meta.id, it) }
-            answer = result.fold({ if (isSummary) "" else it }, { "Couldn't get an answer: ${it.message}" })
+            val context = "My day, ${java.text.SimpleDateFormat("EEEE d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(day))} " +
+                "(files: recordings/${DayTimeline.dayId(day)}/)" + (dayMeta?.let { "\nTimeline:\n" + app.dayTimeline.contextText(day) } ?: "")
+            val result = withContext(Dispatchers.IO) { runCatching { app.memoryAgent.ask(key, q, context) } }
+            answer = result.getOrElse { com.openmemo.glasses.ai.MemoryAgent.Answer("Couldn't get an answer: ${it.message}", emptyList()) }
             busy = false
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.animateContentSize()) {
-        AskBar(question, busy, onChange = { question = it }, onAsk = { if (question.isNotBlank()) run(question.trim(), isSummary = false) })
-        if (answer.isNotEmpty()) Text(answer, color = TextPrimary, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 4.dp),
-            style = TextStyle(textDirection = TextDirection.Content))
+        AskBar(question, busy, onChange = { question = it }, onAsk = { if (question.isNotBlank()) run(question.trim()) })
+        answer?.let { a ->
+            Text(a.text, color = TextPrimary, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 4.dp),
+                style = TextStyle(textDirection = TextDirection.Content))
+            a.actions.forEach { Text("· $it", color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
+        }
     }
 }
 
@@ -419,7 +419,7 @@ private fun AskBar(value: String, busy: Boolean, onChange: (String) -> Unit, onA
     ) {
         Icon(Icons.Default.AutoAwesome, null, tint = Accent, modifier = Modifier.padding(end = 10.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Ask about this day…", color = TextMuted, fontSize = 14.sp)
+            if (value.isEmpty()) Text("Ask or tell your memory…", color = TextMuted, fontSize = 14.sp)
             BasicTextField(
                 value, onChange, enabled = !busy, singleLine = true,
                 textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp, textDirection = TextDirection.Content),
