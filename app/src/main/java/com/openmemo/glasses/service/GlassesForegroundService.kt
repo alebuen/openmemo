@@ -91,6 +91,10 @@ class GlassesForegroundService : Service() {
                     }
                     (application as OpenMemoApp).transport.sendNoWait(pkg)
                 }
+                // Rebuilds today's My day digest (summary, tasks, people, questions).
+                "com.openmemo.glasses.DEBUG_DIGEST" -> if (isDebuggable()) {
+                    app.dayDigests.refreshNow(com.openmemo.glasses.service.DayTimeline.startOfDay(System.currentTimeMillis()))
+                }
                 "com.openmemo.glasses.DEBUG_MEMORY" -> if (isDebuggable()) {
                     // --ez on true|false: Memo Memory (all-day recording), as the glasses' own switch does
                     (application as OpenMemoApp).recordings.setAllDayEnabled(intent.getBooleanExtra("on", false))
@@ -159,6 +163,7 @@ class GlassesForegroundService : Service() {
                 addAction("com.openmemo.glasses.DEBUG_RAW")
                 addAction("com.openmemo.glasses.DEBUG_MEMORY")
                 addAction("com.openmemo.glasses.DEBUG_VOICE_VIEW")
+                addAction("com.openmemo.glasses.DEBUG_DIGEST")
                 addAction("com.openmemo.glasses.DEBUG_TRANSCRIBE")
                 addAction(ACTION_DEBUG_SHORTCUT)
                 addAction(ACTION_DEBUG_LONG_PRESS)

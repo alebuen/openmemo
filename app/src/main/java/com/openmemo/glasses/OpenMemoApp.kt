@@ -46,6 +46,7 @@ class OpenMemoApp : Application() {
     lateinit var transcriptions: com.openmemo.glasses.transcription.TranscriptionManager
     lateinit var dayNotes: com.openmemo.glasses.ai.DayNotes
     lateinit var dayTimeline: com.openmemo.glasses.service.DayTimeline
+    lateinit var dayDigests: com.openmemo.glasses.ai.DayDigests
         private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
@@ -72,6 +73,8 @@ class OpenMemoApp : Application() {
         )
         dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
         dayTimeline = com.openmemo.glasses.service.DayTimeline(this, recordings)
+        dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline)
+        dayNotes.onNotesChanged = dayDigests::onNotesChanged
         transcriptions.onBlockAdded = dayNotes::onBlock
         dayNotes.backfill()
         transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart

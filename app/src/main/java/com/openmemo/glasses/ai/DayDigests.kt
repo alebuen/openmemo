@@ -1,0 +1,155 @@
+package com.openmemo.glasses.ai
+
+import android.util.Log
+import com.openmemo.glasses.data.SecretStore
+import com.openmemo.glasses.data.SpeechProvider
+import com.openmemo.glasses.service.DayTimeline
+import com.openmemo.glasses.service.RecordingManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** What My day shows for one day: the AI digest, the user's answers and the tasks they ticked off. */
+data class DayDigestState(
+    val digest: DayAssistant.Digest? = null,
+    val answers: List<Pair<String, String>> = emptyList(),
+    val doneTasks: Set<String> = emptySet(),
+    val updating: Boolean = false,
+    val error: String? = null
+)
+
+/**
+ * Keeps each day's digest (story, tasks, people, gap-filling questions) up to date: rebuilt at most every
+ * [MIN_INTERVAL_MS] while new notes come in, and right away after the user answers a question or asks for it.
+ * Stored as digest.json / answers.json / tasks-done.json in the day's folder.
+ */
+class DayDigests(
+    private val recordings: RecordingManager,
+    private val secrets: SecretStore,
+    private val timeline: DayTimeline
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private val states = HashMap<String, MutableStateFlow<DayDigestState>>()
+    private val lastRefresh = HashMap<String, Long>()
+    private val pending = HashMap<String, Job>()
+
+    @Synchronized
+    fun state(dayStartMs: Long): StateFlow<DayDigestState> {
+        val id = DayTimeline.dayId(dayStartMs)
+        return states.getOrPut(id) { MutableStateFlow(load(id)) }.asStateFlow()
+    }
+
+    /** New notes for the day: rebuild soon, not more often than every [MIN_INTERVAL_MS]. */
+    @Synchronized
+    fun onNotesChanged(dayStartMs: Long) {
+        val id = DayTimeline.dayId(dayStartMs)
+        if (pending[id]?.isActive == true) return
+        val wait = ((lastRefresh[id] ?: 0L) + MIN_INTERVAL_MS - System.currentTimeMillis()).coerceAtLeast(0L)
+        pending[id] = scope.launch { delay(wait); refresh(dayStartMs) }
+    }
+
+    /** Rebuild now (the user asked, or answered a question). */
+    fun refreshNow(dayStartMs: Long) {
+        scope.launch { refresh(dayStartMs) }
+    }
+
+    fun answer(dayStartMs: Long, question: String, answer: String) {
+        val id = DayTimeline.dayId(dayStartMs)
+        val flow = flowOf(id)
+        val st = flow.value
+        flow.value = st.copy(
+            answers = st.answers + (question to answer),
+            digest = st.digest?.copy(questions = st.digest.questions - question)
+        )
+        save(id, flow.value)
+        refreshNow(dayStartMs)
+    }
+
+    fun toggleTask(dayStartMs: Long, task: String) {
+        val id = DayTimeline.dayId(dayStartMs)
+        val flow = flowOf(id)
+        val done = flow.value.doneTasks
+        flow.value = flow.value.copy(doneTasks = if (task in done) done - task else done + task)
+        save(id, flow.value)
+    }
+
+    private suspend fun refresh(dayStartMs: Long) = mutex.withLock {
+        val id = DayTimeline.dayId(dayStartMs)
+        val key = secrets.speechApiKey(SpeechProvider.OPENAI)
+        val meta = recordings.recordings.value.firstOrNull { it.id == id }
+        val notes = meta?.notes?.takeIf { it.isNotBlank() }
+        if (meta == null || notes == null || key.isEmpty()) {
+            Log.i(TAG, "$id: no digest (recording=${meta != null}, notes=${notes != null}, key=${key.isNotEmpty()})")
+            return@withLock
+        }
+        Log.i(TAG, "$id: updating the digest")
+        val flow = flowOf(id)
+        flow.value = flow.value.copy(updating = true, error = null)
+        val answers = flow.value.answers.joinToString("\n") { (q, a) -> "Q: $q\nA: $a" }
+        val result = runCatching { DayAssistant.digest(key, meta.title, notes, timeline.contextText(dayStartMs), answers) }
+        lastRefresh[id] = System.currentTimeMillis()
+        flow.value = result.fold(
+            { Log.i(TAG, "$id: digest with ${it.tasks.size} tasks, ${it.people.size} people, ${it.questions.size} questions"); flow.value.copy(digest = it, updating = false) },
+            { e -> Log.w(TAG, "$id digest failed: ${e.message}"); flow.value.copy(updating = false, error = e.message) }
+        )
+        save(id, flow.value)
+    }
+
+    @Synchronized
+    private fun flowOf(id: String) = states.getOrPut(id) { MutableStateFlow(load(id)) }
+
+    // --- storage -----------------------------------------------------------------------------------
+
+    private fun file(id: String, name: String) = File(recordings.dirOf(id).apply { mkdirs() }, name)
+
+    private fun save(id: String, st: DayDigestState) {
+        st.digest?.let { d ->
+            file(id, "digest.json").writeText(JSONObject()
+                .put("summary", d.summary)
+                .put("tasks", JSONArray(d.tasks.map { JSONObject().put("text", it.text).put("time", it.time).put("who", it.who) }))
+                .put("people", JSONArray(d.people.map { JSONObject().put("name", it.name).put("about", it.about) }))
+                .put("questions", JSONArray(d.questions)).toString(1))
+        }
+        file(id, "answers.json").writeText(JSONArray(st.answers.map { (q, a) -> JSONObject().put("q", q).put("a", a) }).toString(1))
+        file(id, "tasks-done.json").writeText(JSONArray(st.doneTasks.toList()).toString())
+    }
+
+    private fun load(id: String): DayDigestState {
+        val digestFile = file(id, "digest.json")
+        val digest = if (!digestFile.exists()) null else JSONObject(digestFile.readText()).let { o ->
+            fun arr(name: String) = o.getJSONArray(name)
+            DayAssistant.Digest(
+                o.getString("summary"),
+                arr("tasks").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
+                    .map { DayAssistant.Digest.Task(it.getString("text"), it.getString("time"), it.getString("who")) } },
+                arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
+                    .map { DayAssistant.Digest.Person(it.getString("name"), it.getString("about")) } },
+                arr("questions").let { a -> (0 until a.length()).map { a.getString(it) } }
+            )
+        }
+        val answersFile = file(id, "answers.json")
+        val answers = if (!answersFile.exists()) emptyList() else JSONArray(answersFile.readText()).let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { it.getString("q") to it.getString("a") }
+        }
+        val doneFile = file(id, "tasks-done.json")
+        val done = if (!doneFile.exists()) emptySet() else JSONArray(doneFile.readText()).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+        return DayDigestState(digest, answers, done)
+    }
+
+    private companion object {
+        const val TAG = "OpenMemoDigest"
+        const val MIN_INTERVAL_MS = 10 * 60_000L
+    }
+}

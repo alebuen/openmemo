@@ -21,6 +21,9 @@ import java.io.IOException
 class DayNotes(private val recordings: RecordingManager, private val secrets: SecretStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<Pair<String, String>>(Channel.UNLIMITED) // day id, transcript block
+    /** The day's notes changed (start of that day). */
+    var onNotesChanged: ((dayStartMs: Long) -> Unit)? = null
+
     /** Blocks already judged (a whole-day pass may include blocks that are also queued on their own). */
     private val judged = mutableSetOf<String>()
 
@@ -48,6 +51,7 @@ class DayNotes(private val recordings: RecordingManager, private val secrets: Se
                 val dayStart = com.openmemo.glasses.service.DayTimeline.startOfDay(day.startedAtMs)
                 recordings.appendNotes(dayId, extract(key, block, dayId, dayStart) ?: return)
                 judged += block
+                onNotesChanged?.invoke(dayStart)
             }
             return
         }
@@ -58,6 +62,7 @@ class DayNotes(private val recordings: RecordingManager, private val secrets: Se
         judged += blocks
         recordings.setNotes(dayId, lines.flatten().sortedBy { it.take(10) }.joinToString("\n"))
         Log.i(TAG, "$dayId: ${lines.sumOf { it.size }} notes from ${blocks.size} blocks")
+        onNotesChanged?.invoke(dayStart)
     }
 
     /** Null when OpenAI couldn't be reached after a few tries. */

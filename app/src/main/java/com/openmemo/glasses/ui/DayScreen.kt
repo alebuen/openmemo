@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -96,12 +97,14 @@ fun DayScreen(app: OpenMemoApp) {
                 }
             }
             DayStatus(app, meta, isToday = day == today)
+            DayDigestSection(app, day, hasNotes = meta?.notes?.isNotBlank() == true)
             DayAsk(app, day, meta)
             SectionLabel("Timeline")
             if (moments.isEmpty()) Text("Nothing on this day yet.", color = TextMuted, fontSize = 14.sp)
             moments.forEach { m ->
-                MomentCard(m, notes[m.id].orEmpty(), updating = updating == m.id, onClick = { editing = m }) { important ->
+                MomentCard(m, notes[m.id].orEmpty(), updating = updating == m.id, onEdit = { editing = m }) { important ->
                     app.dayTimeline.save(day, m.copy(important = important)); tick++
+                    app.dayDigests.onNotesChanged(day)
                 }
             }
             OutlinedButton(onClick = {
@@ -131,9 +134,90 @@ fun DayScreen(app: OpenMemoApp) {
                     withContext(Dispatchers.IO) { rewriteNotes(app, day, saved) }
                     updating = null
                     tick++
-                }
+                    app.dayDigests.refreshNow(day)
+                } else app.dayDigests.onNotesChanged(day)
             }
         )
+    }
+}
+
+/** The AI digest of the day: story, tasks, people met, and questions whose answers fill the gaps. */
+@Composable
+private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
+    if (!hasNotes || app.secretStore.speechApiKey(SpeechProvider.OPENAI).isEmpty()) return
+    val st by remember(day) { app.dayDigests.state(day) }.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(day) { if (st.digest == null) app.dayDigests.refreshNow(day) }
+    val d = st.digest
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel("My summary")
+        Spacer(Modifier.weight(1f))
+        TextButton(enabled = !st.updating, onClick = { app.dayDigests.refreshNow(day) }) {
+            Text(if (st.updating) "Updating…" else "Update")
+        }
+    }
+    st.error?.let { Text("Couldn't update: $it", color = DangerRed, fontSize = 12.sp) }
+    if (d == null) {
+        Text(if (st.updating) "Writing your day…" else "No summary yet.", color = TextMuted, fontSize = 14.sp)
+        return
+    }
+    GroupCard {
+        Text(d.summary, color = TextPrimary, fontSize = 15.sp, modifier = Modifier.padding(vertical = 10.dp),
+            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+    }
+    if (d.questions.isNotEmpty()) {
+        SectionLabel("Help fill the gaps")
+        GroupCard {
+            d.questions.forEachIndexed { i, q ->
+                if (i > 0) RowDivider()
+                GapQuestion(q) { answer -> app.dayDigests.answer(day, q, answer) }
+            }
+        }
+    }
+    if (d.tasks.isNotEmpty()) {
+        SectionLabel("My tasks")
+        GroupCard {
+            d.tasks.forEachIndexed { i, t ->
+                if (i > 0) RowDivider()
+                val done = t.text in st.doneTasks
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { app.dayDigests.toggleTask(day, t.text) }) {
+                    androidx.compose.material3.Checkbox(checked = done, onCheckedChange = { app.dayDigests.toggleTask(day, t.text) })
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text(t.text, color = if (done) TextMuted else TextPrimary, fontSize = 14.sp,
+                            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                                textDecoration = if (done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null))
+                        val meta = listOf(t.time, t.who).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (meta.isNotEmpty()) Text(meta, color = TextMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+    if (d.people.isNotEmpty()) {
+        SectionLabel("People I met")
+        GroupCard {
+            d.people.forEachIndexed { i, p ->
+                if (i > 0) RowDivider()
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(p.name, color = HudGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    if (p.about.isNotBlank()) Text(p.about, color = TextPrimary, fontSize = 13.sp,
+                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GapQuestion(question: String, onAnswer: (String) -> Unit) {
+    var answer by remember(question) { mutableStateOf("") }
+    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(question, color = TextPrimary, fontSize = 14.sp,
+            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(answer, { answer = it }, singleLine = true, label = { Text("Your answer") }, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(6.dp))
+            Button(enabled = answer.isNotBlank(), onClick = { onAnswer(answer.trim()) }) { Text("Save") }
+        }
     }
 }
 
@@ -197,7 +281,6 @@ private fun DayAsk(app: OpenMemoApp, day: Long, dayMeta: RecordingMeta?) {
     }
     GroupCard {
         Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            meta.summary?.let { Text(it, color = TextPrimary, fontSize = 14.sp) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = question, onValueChange = { question = it }, singleLine = true, enabled = !busy,
@@ -206,17 +289,15 @@ private fun DayAsk(app: OpenMemoApp, day: Long, dayMeta: RecordingMeta?) {
                 Spacer(Modifier.width(6.dp))
                 Button(enabled = !busy && question.isNotBlank(), onClick = { run(question.trim(), isSummary = false) }) { Text("Ask") }
             }
-            TextButton(enabled = !busy, onClick = { run(DayAssistant.SUMMARY_QUESTION, isSummary = true) }) {
-                Text(if (meta.summary == null) "Summarize the day" else "Summarize again")
-            }
             if (answer.isNotEmpty()) Text(answer, color = TextPrimary, fontSize = 14.sp)
         }
     }
 }
 
 @Composable
-private fun MomentCard(m: Moment, notes: List<String>, updating: Boolean, onClick: () -> Unit, onImportant: (Boolean?) -> Unit) {
+private fun MomentCard(m: Moment, notes: List<String>, updating: Boolean, onEdit: () -> Unit, onImportant: (Boolean?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val onClick = { expanded = !expanded }
     val dim = m.important == false
     GroupCard(Modifier.clickable(onClick = onClick)) {
         Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -230,6 +311,7 @@ private fun MomentCard(m: Moment, notes: List<String>, updating: Boolean, onClic
                     )
                     Text(m.title.ifBlank { "Untitled" }, color = if (dim) TextMuted else TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
+                IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit", tint = TextMuted) }
                 IconButton(onClick = { onImportant(if (m.important == true) null else true) }) {
                     Icon(if (m.important == true) Icons.Default.Star else Icons.Default.StarBorder, "Important",
                         tint = if (m.important == true) WarnAmber else TextMuted)
@@ -242,12 +324,11 @@ private fun MomentCard(m: Moment, notes: List<String>, updating: Boolean, onClic
                 updating -> Text("Updating notes with your details…", color = TextMuted, fontSize = 12.sp)
                 dim -> Text("Not important · ${notes.size} notes hidden", color = TextMuted, fontSize = 12.sp)
                 notes.isEmpty() && m.source != Moment.Source.MANUAL -> Text("No notes yet", color = TextMuted, fontSize = 12.sp)
+                notes.isEmpty() -> Unit
+                !expanded -> Text("${notes.size} notes · tap to open", color = TextMuted, fontSize = 12.sp)
                 else -> {
-                    val shown = if (expanded) notes else notes.take(4)
-                    shown.forEach { NoteLine(it) }
-                    if (notes.size > 4) TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Show less" else "Show all ${notes.size} notes")
-                    }
+                    notes.forEach { NoteLine(it) }
+                    TextButton(onClick = { expanded = false }) { Text("Close") }
                 }
             }
         }

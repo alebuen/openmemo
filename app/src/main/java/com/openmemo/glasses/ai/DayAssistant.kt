@@ -72,12 +72,46 @@ object DayAssistant {
         return answer.lines().map { it.trim() }.filter { it.startsWith("- [") }
     }
 
-    private fun chat(apiKey: String, instructions: String, content: String): String {
+    private const val DIGEST_INSTRUCTIONS =
+        "You keep the user's digest of their day from notes their smart glasses took, their timeline (meetings, people, " +
+            "details they added, what they marked important or not) and their answers to your earlier questions. Answer " +
+            "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
+            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [string]}. summary: the story of the day " +
+            "in time order, a few short paragraphs, connecting related things; leave out what the user marked not important. " +
+            "tasks: what the user was asked to do, promised or decided to do (who = who asked or is involved). people: who " +
+            "the user met or talked with and what about. questions: at most 5 short questions whose answers would fill real " +
+            "gaps (who an unnamed speaker was, what a vague item refers to, the outcome of something open); never repeat a " +
+            "question already answered. Write in the language most of the notes are in."
+
+    /** The day digest: story, tasks, people, and questions to fill the gaps. */
+    data class Digest(val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<String>) {
+        data class Task(val text: String, val time: String, val who: String)
+        data class Person(val name: String, val about: String)
+    }
+
+    /** Blocking. Builds the digest from the day's notes, timeline and the user's answers ("Q: … A: …" lines). */
+    fun digest(apiKey: String, title: String, notes: String, timeline: String, answers: String): Digest {
+        val content = "Day: $title\n\nTimeline:\n$timeline\n\nUser's answers to earlier questions:\n" +
+            answers.ifBlank { "(none)" } + "\n\nNotes:\n$notes"
+        val o = JSONObject(chat(apiKey, DIGEST_INSTRUCTIONS, content, json = true))
+        fun arr(name: String) = o.optJSONArray(name) ?: JSONArray()
+        return Digest(
+            summary = o.optString("summary"),
+            tasks = arr("tasks").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Digest.Task(it.optString("text"), it.optString("time"), it.optString("who")) } },
+            people = arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Digest.Person(it.optString("name"), it.optString("about")) } },
+            questions = arr("questions").let { a -> (0 until a.length()).map { a.getString(it) } }
+        )
+    }
+
+    private fun chat(apiKey: String, instructions: String, content: String, json: Boolean = false): String {
         val body = JSONObject()
             .put("model", MODEL)
             .put("messages", JSONArray()
                 .put(JSONObject().put("role", "system").put("content", instructions))
                 .put(JSONObject().put("role", "user").put("content", content)))
+        if (json) body.put("response_format", JSONObject().put("type", "json_object"))
         val request = Request.Builder()
             .url("https://api.openai.com/v1/chat/completions")
             .header("Authorization", "Bearer " + apiKey)
