@@ -26,6 +26,3 @@ private-notes/
 # Python caches
 __pycache__/
 app/.cxx/
-
-# Default Google sign-in client for builds (Desktop OAuth client); never commit
-google-oauth.properties

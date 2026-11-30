@@ -47,10 +47,7 @@ fun StorageSettings(app: OpenMemoApp) {
             st.syncing -> "Syncing…"
             st.connected -> "Connected · every 30 minutes"
             else -> "Not connected yet"
-        }) { on ->
-            app.driveSync.setEnabled(on)
-            signInIfNeeded(app)
-        }
+        }) { app.driveSync.setEnabled(it) }
         if (st.enabled) {
             RowDivider()
             var audio by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.driveSync.audioBackup) }
@@ -80,7 +77,7 @@ fun StorageSettings(app: OpenMemoApp) {
     GroupCard {
         SwitchRow("Let the AI use my Gmail", gmailOn, subtitle = if (gmailOn) "On · full access to your mailbox" else "Off") { on ->
             app.googleAccess.setGmailEnabled(on)
-            if (on) { app.driveSync.syncNow(); signInIfNeeded(app) } // asks Google for the extra permission once
+            if (on) app.driveSync.syncNow() // asks Google for the extra permission once
         }
     }
 }
@@ -93,26 +90,26 @@ fun StorageSettings(app: OpenMemoApp) {
 private fun OwnGoogleAppSettings(app: OpenMemoApp) {
     val own = app.googleAccess.ownApp
     val st by own.state.collectAsState()
-    var id by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (st.custom) own.clientId else "") }
+    var id by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(own.clientId) }
     var secret by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     SectionLabel("Google app")
     GroupCard {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
             Text(
-                (if (!st.configured) "This phone's Google account" else if (st.custom) "Your own Google app" else "OpenMemo's Google app (default)") +
-                    if (!st.configured) "" else if (st.signedIn) " · signed in" else " · not signed in yet",
+                if (!st.configured) "OpenMemo's app · sign in with this phone's Google account"
+                else if (st.signedIn) "Your own app · signed in" else "Your own app · not signed in yet",
                 color = TextPrimary, fontSize = 14.sp
             )
             Text("To use your own Google Cloud project instead, create an OAuth client of type \"Desktop app\" there " +
-                "and paste its ID and secret below (README → Google account).", color = TextMuted, fontSize = 12.sp)
-            androidx.compose.material3.OutlinedTextField(id, { id = it }, singleLine = true, label = { Text("Your client ID (optional)") },
+                "and paste its ID and secret (README → Google account).", color = TextMuted, fontSize = 12.sp)
+            androidx.compose.material3.OutlinedTextField(id, { id = it }, singleLine = true, label = { Text("Client ID") },
                 modifier = Modifier.fillMaxWidth())
             androidx.compose.material3.OutlinedTextField(secret, { secret = it }, singleLine = true,
-                label = { Text(if (st.custom) "Client secret (saved, type to replace)" else "Your client secret") },
+                label = { Text(if (st.configured) "Client secret (saved, type to replace)" else "Client secret") },
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             st.error?.let { Text(it, color = DangerRed, fontSize = 12.sp) }
             androidx.compose.foundation.layout.Row {
-                if (st.custom) TextButton(onClick = { own.clear(); id = "" }) { Text("Use OpenMemo's", color = TextMuted) }
+                if (st.configured) TextButton(onClick = { own.clear(); id = "" }) { Text("Use OpenMemo's", color = TextMuted) }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 TextButton(enabled = id.isNotBlank() && secret.isNotBlank(), onClick = { own.configure(id, secret); secret = "" }) { Text("Save") }
                 if (st.configured && !st.signedIn) androidx.compose.material3.Button(enabled = !st.busy,
@@ -120,11 +117,4 @@ private fun OwnGoogleAppSettings(app: OpenMemoApp) {
             }
         }
     }
-}
-
-/** With a browser sign-in app (the default or the user's own) and no sign-in yet: open Google's page now. */
-private fun signInIfNeeded(app: OpenMemoApp) {
-    val own = app.googleAccess.ownApp
-    val st = own.state.value
-    if (st.configured && !st.signedIn && !st.busy) own.signIn(app.googleAccess.scopeUrls())
 }

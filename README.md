@@ -276,40 +276,27 @@ Settings → Storage:
 - **Let the AI use my Gmail**: search, read, label, archive and trash mail, and write emails. An email the AI
   writes waits on My day until you tap **Send**. Nothing is deleted for good.
 
-Google has to know the app that signs in:
+Google has to know the app that signs in. Use one of these two ways:
 
-**Default: OpenMemo's Google app.** Builds made with a `google-oauth.properties` file get its Desktop OAuth
-client built in, so there is nothing to set up in the app:
-1. Turn on **Back up to Google Drive** (or Gmail). Google's sign-in page opens in the browser.
-2. Pick your account and allow access. The page says "Signed in"; go back to the app.
+**A. OpenMemo's app (the phone's account picker).** Works when the APK is signed with the key registered in the
+project's Google Cloud app. To use the same flow with your own build and project, register it as described in
+[docs/GOOGLE_DRIVE.md](docs/GOOGLE_DRIVE.md) (Android OAuth client: package name + your signing SHA-1).
 
-While the project is in Testing, only its test users can sign in, and Google ends the sign-in after 7 days.
-The app then asks you to sign in again.
-
-To build with your own default, put the file next to `settings.gradle.kts`. It is git-ignored; never commit it.
-
-```properties
-clientId=1234-abc.apps.googleusercontent.com
-clientSecret=GOCSPX-...
-```
-
-A build without that file uses the phone's account picker instead, with an Android OAuth client
-([docs/GOOGLE_DRIVE.md](docs/GOOGLE_DRIVE.md)).
-
-**Use your own Google app instead (no rebuild).**
+**B. Your own Google app, set in the app (no rebuild).**
 1. In [Google Cloud Console](https://console.cloud.google.com/), create or pick a project.
 2. Enable the **Google Drive API**, and the **Gmail API** if you want email.
 3. Google Auth Platform → **Audience**: while it's in Testing, add your Google account as a test user.
 4. **Data access** → add the scopes `.../auth/drive.file`, plus `https://mail.google.com/` for Gmail.
 5. **Clients** → Create client → type **Desktop app**. Copy the client ID and the client secret.
-6. In OpenMemo: Settings → Storage → **Google app**. Paste both, tap **Save**, then **Sign in**.
+6. In OpenMemo: Settings → Storage → **Google app**. Paste both, tap **Save**, then **Sign in**. Google's page
+   opens in the browser; after you allow access it says "Signed in", and you go back to the app.
 
-**Use OpenMemo's** goes back to the default.
-
-Notes:
+Notes for B:
 - Google meant Desktop clients for computers. On the phone the sign-in comes back to the app itself
   (`http://127.0.0.1`).
+- While the project is in Testing, Google ends the sign-in after 7 days; the app then asks you to sign in again.
 - Switching Gmail on later asks you to sign in once more, so the sign-in covers it.
+- Tap **Use OpenMemo's** to go back to A.
 
 ### Teleprompter
 

@@ -17,14 +17,6 @@ android {
         versionCode = 2
         versionName = "0.1.1"
         ndk { abiFilters += "arm64-v8a" }
-        // Default Google app for Drive/Gmail sign-in (a "Desktop app" OAuth client), from the git-ignored
-        // google-oauth.properties (clientId=…, clientSecret=…). Empty = the phone's account picker. Users can
-        // set their own in Settings → Storage (README → Google account).
-        val googleOAuth = Properties().apply {
-            rootProject.file("google-oauth.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
-        }
-        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${googleOAuth.getProperty("clientId", "")}\"")
-        buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"${googleOAuth.getProperty("clientSecret", "")}\"")
     }
 
     // Plugins are folders with plugin.properties (class=<object implementing OpenMemoPlugin>), java/,
@@ -70,7 +62,6 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 
     packaging {
