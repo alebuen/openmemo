@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * OpenAI's Chat Completions API and the user's OpenAI key. Independent of the AI service protocol.
  */
 object DayAssistant {
-    const val MODEL = "gpt-5.4-mini"
+    const val MODEL = "gpt-6.1-terra"
     const val SUMMARY_QUESTION =
         "Summarize this. List the main conversations by time, decisions, tasks or follow-ups, and people or places mentioned."
 
