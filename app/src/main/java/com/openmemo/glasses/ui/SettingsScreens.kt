@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -623,14 +624,37 @@ private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Un
         if (s.transcriptionEngine == TranscriptionEngine.CLOUD || s.cloudForLongerThanMin > 0) {
             RowDivider()
             ChoiceRow("Cloud provider", listOf(SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS, SpeechProvider.CUSTOM), s.transcriptionCloud,
-                label = { it.label }, subtitle = "Keys and the custom address: Settings → AI service → Speech to text") { v ->
+                label = { it.label }, subtitle = if (s.transcriptionCloud == SpeechProvider.CUSTOM) "Server address: Settings → AI service → Speech to text" else null) { v ->
                 app.settingsStore.update { it.copy(transcriptionCloud = v) }
             }
+            if (s.transcriptionCloud != SpeechProvider.CUSTOM) CloudKeyField(app, s.transcriptionCloud)
         }
         if (s.transcriptionEngine != TranscriptionEngine.OFF) {
             RowDivider()
             SwitchRow("Transcribe when a meeting ends", s.autoTranscribe) { v -> app.settingsStore.update { it.copy(autoTranscribe = v) } }
         }
+    }
+}
+
+/** API key for a cloud speech provider; shared with Settings → AI service → Speech to text. */
+@Composable
+private fun CloudKeyField(app: OpenMemoApp, provider: SpeechProvider) {
+    var key by remember(provider) { mutableStateOf("") }
+    var savedTick by remember { mutableStateOf(0) }
+    val hasKey = remember(provider, savedTick) { app.secretStore.speechApiKey(provider).isNotEmpty() }
+    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = key, onValueChange = { key = it }, singleLine = true,
+            label = { Text(if (hasKey) "${provider.label} API key (saved, type to replace)" else "${provider.label} API key") },
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Button(enabled = key.isNotBlank(), onClick = {
+            app.secretStore.setSpeechApiKey(provider, key.trim())
+            key = ""
+            savedTick++
+        }) { Text("Save") }
     }
 }
 
