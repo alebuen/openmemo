@@ -18,9 +18,9 @@ object AudioDecoder {
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
         codec.start()
-        var outRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        val pcm = ShortArrayBuilder()
+        // Converted to 16 kHz mono while decoding: a 20-minute part at 48 kHz would not fit in memory.
+        val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+        var pcm = Mono16k(format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), format.getInteger(MediaFormat.KEY_SAMPLE_RATE), durationUs)
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         // Opus parts from the glasses all share one TOC byte; a damaged frame makes the decoder fail for good,
@@ -48,8 +48,9 @@ object AudioDecoder {
             }
             val outIndex = codec.dequeueOutputBuffer(info, 10_000)
             if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                outRate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                // Comes before the first output; the decoder may output another rate (Opus: 48 kHz).
+                pcm = Mono16k(codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT),
+                    codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE), durationUs)
             } else if (outIndex >= 0) {
                 val buffer = codec.getOutputBuffer(outIndex)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                 val chunk = ShortArray(buffer.remaining()).also { buffer.get(it) }
@@ -59,32 +60,47 @@ object AudioDecoder {
             }
         }
         codec.stop(); codec.release(); extractor.release()
-        return toMono16k(pcm.build(), channels, outRate)
+        return pcm.build()
     }
 
     /** Averages channels and resamples linearly to 16 kHz. */
-    fun toMono16k(interleaved: ShortArray, channels: Int, rate: Int): FloatArray {
-        val frames = interleaved.size / channels
-        val mono = FloatArray(frames) { f -> (0 until channels).sumOf { c -> interleaved[f * channels + c].toInt() } / (channels * 32768f) }
-        if (rate == SAMPLE_RATE) return mono
-        val outLen = (frames.toLong() * SAMPLE_RATE / rate).toInt()
-        return FloatArray(outLen) { i ->
-            val pos = i.toDouble() * rate / SAMPLE_RATE
-            val a = pos.toInt().coerceAtMost(frames - 1)
-            val b = (a + 1).coerceAtMost(frames - 1)
-            val t = (pos - a).toFloat()
-            mono[a] * (1 - t) + mono[b] * t
-        }
-    }
+    fun toMono16k(interleaved: ShortArray, channels: Int, rate: Int): FloatArray =
+        Mono16k(channels, rate, 0L).apply { add(interleaved) }.build()
 
-    private class ShortArrayBuilder {
-        private val chunks = mutableListOf<ShortArray>()
-        fun add(chunk: ShortArray) { chunks += chunk }
-        fun build(): ShortArray {
-            val out = ShortArray(chunks.sumOf { it.size })
-            var pos = 0
-            chunks.forEach { it.copyInto(out, pos); pos += it.size }
-            return out
+    /**
+     * Averages channels and resamples linearly to 16 kHz, one decoder chunk at a time.
+     * [durationUs] (0 if unknown) sizes the output up front.
+     */
+    private class Mono16k(private val channels: Int, private val rate: Int, durationUs: Long) {
+        private var out = FloatArray(((durationUs * SAMPLE_RATE / 1_000_000) + SAMPLE_RATE).toInt())
+        private var size = 0
+        private var inCount = 0L // mono input samples seen
+        private var last = 0f // input sample inCount - 1
+
+        fun add(chunk: ShortArray) {
+            val frames = chunk.size / channels
+            fun mono(f: Long): Float = (0 until channels).sumOf { c -> chunk[(f * channels).toInt() + c].toInt() } / (channels * 32768f)
+            while (true) {
+                val pos = size.toDouble() * rate / SAMPLE_RATE
+                val a = pos.toLong()
+                if (a + 1 >= inCount + frames) break // needs a sample from the next chunk
+                val va = if (a < inCount) last else mono(a - inCount)
+                val t = (pos - a).toFloat()
+                append(va * (1 - t) + mono(a + 1 - inCount) * t)
+            }
+            if (frames > 0) last = mono(frames - 1L)
+            inCount += frames
+        }
+
+        fun build(): FloatArray {
+            val total = (inCount * SAMPLE_RATE / rate).toInt()
+            while (size < total) append(last)
+            return out.copyOf(size)
+        }
+
+        private fun append(v: Float) {
+            if (size == out.size) out = out.copyOf(out.size * 2 + SAMPLE_RATE)
+            out[size++] = v
         }
     }
 }
