@@ -202,6 +202,7 @@ shows whatever comes back, including long-running and proactive messages. Messag
 acknowledged, so nothing is lost when the connection drops.
 
 - **Settings → AI service:** enter the address and API key (stored encrypted).
+- **Connecting your own AI application:** [docs/ai-integration/README.md](docs/ai-integration/README.md).
 - Spec: [docs/AI_SERVICE_PROTOCOL.md](docs/AI_SERVICE_PROTOCOL.md).
 - A working mock server (Python, speaks Hebrew and English on macOS): [tools/mock-ai-service](tools/mock-ai-service).
 
