@@ -14,10 +14,13 @@ import java.nio.ByteOrder
 class LongRecordingTests {
 
     /** A packet as the glasses send it: 0x52, type, header, [count] legacy frames (9-byte prefix + 40 B Opus). */
+    /** A 40-byte Opus frame: the glasses' TOC byte 0xB8, then bytes counting up from [seed] + 1. */
+    private fun opus(seed: Int) = ByteArray(40) { i -> if (i == 0) 0xB8.toByte() else (seed + i).toByte() }
+
     private fun packet(type: Int, count: Int, seed: Int): ByteArray {
         val header = byteArrayOf(0x52, type.toByte(), 0, 0, 9, -1, count.toByte(), 0x94.toByte(), 0x45, 0x0C, 0x6B, -1)
         val frames = (0 until count).flatMap { f ->
-            listOf<Byte>(0, 0, 0, 0, 40, 0x14, 0xC8.toByte(), 0xBA.toByte(), 0) + List(40) { i -> (seed + f + i).toByte() }
+            listOf<Byte>(0, 0, 0, 0, 40, 0x14, 0xC8.toByte(), 0xBA.toByte(), 0) + opus(seed + f).toList()
         }
         return header + frames.toByteArray()
     }
@@ -29,8 +32,8 @@ class LongRecordingTests {
         val frames = listOf(stream.copyOfRange(0, 30), stream.copyOfRange(30, 500), stream.copyOfRange(500, stream.size))
             .flatMap { parser.feed(it) }
         assertEquals(16, frames.size)
-        assertArrayEquals(ByteArray(40) { i -> (1 + i).toByte() }, frames[0])
-        assertArrayEquals(ByteArray(40) { i -> (50 + 7 + i).toByte() }, frames[15])
+        assertArrayEquals(opus(1), frames[0])
+        assertArrayEquals(opus(50 + 7), frames[15])
     }
 
     @Test
@@ -38,7 +41,16 @@ class LongRecordingTests {
         val stream = byteArrayOf(1, 2, 3) + packet(0x90, 2, 9) + packet(0x91, 1, 7)
         val frames = RecordPacketParser().feed(stream)
         assertEquals(1, frames.size)
-        assertArrayEquals(ByteArray(40) { i -> (7 + i).toByte() }, frames[0])
+        assertArrayEquals(opus(7), frames[0])
+    }
+
+    @Test
+    fun parserIgnoresHeaderLookalikesInsideAudio() {
+        // 0x52 0x91 inside garbage, with a plausible frame count but no Opus TOC where the first frame would be.
+        val fake = byteArrayOf(0x52, 0x91.toByte(), 0, 0, 9, -1, 1, 0, 0, 0, 0, -1) + ByteArray(49) { 0x11 }
+        val frames = RecordPacketParser().feed(fake + packet(0x91, 2, 3))
+        assertEquals(2, frames.size)
+        assertArrayEquals(opus(3), frames[0])
     }
 
     @Test

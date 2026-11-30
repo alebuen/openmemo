@@ -23,11 +23,20 @@ object AudioDecoder {
         val pcm = ShortArrayBuilder()
         val info = MediaCodec.BufferInfo()
         var inputDone = false
+        // Opus parts from the glasses all share one TOC byte; a damaged frame makes the decoder fail for good,
+        // so frames with another TOC are skipped (older parts have a few of them).
+        val isOpus = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS
+        var opusToc: Byte? = null
         while (true) {
             if (!inputDone) {
                 val inIndex = codec.dequeueInputBuffer(10_000)
                 if (inIndex >= 0) {
-                    val size = extractor.readSampleData(codec.getInputBuffer(inIndex)!!, 0)
+                    val input = codec.getInputBuffer(inIndex)!!
+                    var size = extractor.readSampleData(input, 0)
+                    while (size >= 0 && isOpus && input.get(0) != (opusToc ?: input.get(0).also { opusToc = it })) {
+                        extractor.advance()
+                        size = extractor.readSampleData(input, 0)
+                    }
                     if (size < 0) {
                         codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputDone = true

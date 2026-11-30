@@ -194,9 +194,19 @@ class RecordingManager(
         _recordings.value = _recordings.value.filter { it.id != meta.id }
     }
 
+    private fun allDayId(timeMs: Long) = "allday-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(timeMs))
+
+    /** Each day gets its own all-day recording: after midnight the next part goes into the new day. */
+    private fun startNewDayIfNeeded(rec: ActiveRecording) {
+        if (rec.kind == RecordingKind.ALL_DAY && _active.value?.id == rec.id && rec.id != allDayId(System.currentTimeMillis())) {
+            Log.i(TAG, "new day: closing ${rec.id}")
+            startAllDay()
+        }
+    }
+
     private fun startAllDay() {
         val now = System.currentTimeMillis()
-        val id = "allday-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))
+        val id = allDayId(now)
         val existing = _recordings.value.firstOrNull { it.id == id }
         if (existing == null) {
             val title = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now))
@@ -244,6 +254,7 @@ class RecordingManager(
             held?.let { emitPart(rec, it, lastPart = false) }
             held = null
             val closed = recordOnePart(rec, glassesMic, chunkMs, current) ?: return
+            startNewDayIfNeeded(rec)
             val after = _active.value
             when {
                 after == null || after.id != rec.id -> { emitPart(rec, closed, lastPart = true); return }
@@ -280,6 +291,7 @@ class RecordingManager(
         glassesMemory.start(file)
         while (true) {
             withTimeoutOrNull(chunkMs) { while (_active.value?.id == rec.id) wake.receive() }
+            startNewDayIfNeeded(rec)
             val stopped = _active.value?.id != rec.id
             val closedFile = file
             val packets = if (stopped) glassesMemory.stop() else {

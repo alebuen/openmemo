@@ -22,6 +22,8 @@ class RecordPacketParser(private val type: Int = TYPE_LONG_RECORDING) {
             val frameSize = frameSize(pos, count) ?: break // need more bytes to tell
             val total = HEADER + count * frameSize
             if (buf.size - pos < total) break
+            // A 0x52 inside audio data looks like a header: a real packet's first frame starts with the Opus TOC.
+            if (count > 0 && buf[pos + HEADER + frameSize - OPUS_BYTES] != OPUS_TOC) { pos++; continue }
             val packetType = buf[pos + 1].toInt() and 0xFF
             seenTypes[packetType] = (seenTypes[packetType] ?: 0) + 1
             if (packetType == type) {
@@ -52,5 +54,7 @@ class RecordPacketParser(private val type: Int = TYPE_LONG_RECORDING) {
         private const val MAX_FRAMES = 8
         private const val OPUS_BYTES = 40
         private const val LEGACY_FRAME = 49
+        /** TOC byte of every frame the glasses send (CELT, 16 kHz, mono, 20 ms). */
+        private const val OPUS_TOC = 0xB8.toByte()
     }
 }
