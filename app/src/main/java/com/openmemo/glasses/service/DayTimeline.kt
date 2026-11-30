@@ -38,7 +38,9 @@ class DayTimeline(private val context: Context, private val recordings: Recordin
     fun moments(dayStartMs: Long): List<Moment> {
         val dayEnd = dayStartMs + DAY_MS
         val saved = load(dayStartMs).associateBy { it.id }.toMutableMap()
+        // Blocks like "working 08:00–17:00" aren't moments; they would swallow the day's conversations.
         val events = runCatching { DayCalendar.events(context, dayStartMs, dayEnd) }.getOrDefault(emptyList())
+            .filter { it.endMs - it.startMs <= MAX_EVENT_MS }
         for (e in events) {
             val old = saved[e.key]
             saved[e.key] = old?.copy(startMs = e.startMs, endMs = e.endMs, suggestedPeople = e.people)
@@ -57,9 +59,11 @@ class DayTimeline(private val context: Context, private val recordings: Recordin
         }.sortedBy { it.startMs }
     }
 
-    /** The day's AI notes that fall in a moment's time range. */
-    fun notesOf(moment: Moment, dayStartMs: Long): List<String> =
-        dayNotes(dayStartMs).filter { (t, _) -> t in moment.startMs - SLACK_MS until moment.endMs }.map { it.second }
+    /** Each moment's AI notes: a note goes to the shortest moment its time falls in (a talk inside a long meeting). */
+    fun notesByMoment(moments: List<Moment>, dayStartMs: Long): Map<String, List<String>> =
+        dayNotes(dayStartMs).mapNotNull { (t, line) ->
+            moments.filter { t in it.startMs - SLACK_MS until it.endMs }.minByOrNull { it.endMs - it.startMs }?.let { it.id to line }
+        }.groupBy({ it.first }, { it.second })
 
     /** Replaces the day's notes in a moment's time range with [lines] (rewritten with the user's context). */
     fun replaceNotes(moment: Moment, dayStartMs: Long, lines: List<String>) {
@@ -154,6 +158,8 @@ class DayTimeline(private val context: Context, private val recordings: Recordin
         private const val GAP_MS = 15 * 60_000L
         /** A part that starts a few minutes before a meeting belongs to it. */
         private const val SLACK_MS = 5 * 60_000L
+        /** Longer calendar events (working hours, trips) are not moments of the day. */
+        private const val MAX_EVENT_MS = 3 * 3600_000L
 
         fun dayId(dayStartMs: Long) = "allday-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(dayStartMs))
 

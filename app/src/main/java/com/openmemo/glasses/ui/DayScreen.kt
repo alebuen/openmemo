@@ -77,6 +77,7 @@ fun DayScreen(app: OpenMemoApp) {
     var tick by remember { mutableIntStateOf(0) } // a moment was saved: rebuild the timeline
     val meta = all.firstOrNull { it.id == DayTimeline.dayId(day) }
     val moments = remember(day, meta, tick) { app.dayTimeline.moments(day) }
+    val notes = remember(moments, meta) { app.dayTimeline.notesByMoment(moments, day) }
     var editing by remember { mutableStateOf<Moment?>(null) }
     var updating by remember { mutableStateOf<String?>(null) } // moment id whose notes are being rewritten
 
@@ -99,7 +100,7 @@ fun DayScreen(app: OpenMemoApp) {
             SectionLabel("Timeline")
             if (moments.isEmpty()) Text("Nothing on this day yet.", color = TextMuted, fontSize = 14.sp)
             moments.forEach { m ->
-                MomentCard(app, day, m, updating = updating == m.id, onClick = { editing = m }) { important ->
+                MomentCard(m, notes[m.id].orEmpty(), updating = updating == m.id, onClick = { editing = m }) { important ->
                     app.dayTimeline.save(day, m.copy(important = important)); tick++
                 }
             }
@@ -214,9 +215,8 @@ private fun DayAsk(app: OpenMemoApp, day: Long, dayMeta: RecordingMeta?) {
 }
 
 @Composable
-private fun MomentCard(app: OpenMemoApp, day: Long, m: Moment, updating: Boolean, onClick: () -> Unit, onImportant: (Boolean?) -> Unit) {
+private fun MomentCard(m: Moment, notes: List<String>, updating: Boolean, onClick: () -> Unit, onImportant: (Boolean?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val notes = app.dayTimeline.notesOf(m, day)
     val dim = m.important == false
     GroupCard(Modifier.clickable(onClick = onClick)) {
         Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -244,13 +244,24 @@ private fun MomentCard(app: OpenMemoApp, day: Long, m: Moment, updating: Boolean
                 notes.isEmpty() && m.source != Moment.Source.MANUAL -> Text("No notes yet", color = TextMuted, fontSize = 12.sp)
                 else -> {
                     val shown = if (expanded) notes else notes.take(4)
-                    shown.forEach { Text(it, color = TextPrimary, fontSize = 14.sp) }
+                    shown.forEach { NoteLine(it) }
                     if (notes.size > 4) TextButton(onClick = { expanded = !expanded }) {
                         Text(if (expanded) "Show less" else "Show all ${notes.size} notes")
                     }
                 }
             }
         }
+    }
+}
+
+/** A note "- [HH:mm] text": the time small on the side, the text in its own direction (Hebrew or English). */
+@Composable
+private fun NoteLine(note: String) {
+    val time = Regex("^- \\[(\\d{2}:\\d{2})\\]\\s*").find(note)
+    Row(Modifier.padding(vertical = 2.dp)) {
+        Text(time?.groupValues?.get(1).orEmpty(), color = TextMuted, fontSize = 12.sp, modifier = Modifier.width(44.dp).padding(top = 2.dp))
+        Text(note.removeRange(0, time?.value?.length ?: 0), color = TextPrimary, fontSize = 14.sp,
+            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
     }
 }
 
