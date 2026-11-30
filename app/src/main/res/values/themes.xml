@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.OpenMemo" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#FF0A0E12</item>
-        <item name="android:navigationBarColor">#FF0A0E12</item>
-        <item name="android:windowBackground">#FF0A0E12</item>
+        <item name="android:statusBarColor">#FF100E0D</item>
+        <item name="android:navigationBarColor">#FF100E0D</item>
+        <item name="android:windowBackground">#FF100E0D</item>
     </style>
 </resources>

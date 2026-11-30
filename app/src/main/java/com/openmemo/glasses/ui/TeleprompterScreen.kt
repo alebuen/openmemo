@@ -202,7 +202,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
                         val inBox = row in FOCUS_ROW until FOCUS_ROW + 3
                         Text(
                             text = line,
-                            color = if (inBox) HudGreen else HudGreen.copy(alpha = 0.45f),
+                            color = if (inBox) Accent else Accent.copy(alpha = 0.45f),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 15.sp,
                             lineHeight = 20.sp
@@ -215,7 +215,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
                 Text(
                     text = "Voice Follow: ${vfState.statusText} (${vfState.matchedWordIndex}/${vfState.totalWords} words)" +
                         if (vfState.lastHeard.isNotBlank()) "\nHeard: \"${vfState.lastHeard.take(60)}\"" else "",
-                    color = if (vfState.isListening) HudGreen else TextMuted,
+                    color = if (vfState.isListening) Accent else TextMuted,
                     fontSize = 12.sp
                 )
                 Spacer(Modifier.height(6.dp))
@@ -239,7 +239,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isLive) DangerRed else HudGreen
+                        containerColor = if (isLive) DangerRed else Accent
                     ),
                     modifier = Modifier.weight(1f)
                 ) {

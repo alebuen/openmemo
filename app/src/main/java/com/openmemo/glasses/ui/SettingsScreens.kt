@@ -153,7 +153,7 @@ private fun rememberGlassesApply(app: OpenMemoApp): GlassesApply {
 private fun ApplyResult(apply: GlassesApply) {
     val text = apply.result ?: return
     val color = when {
-        text.startsWith("Applied") -> HudGreen
+        text.startsWith("Applied") -> Accent
         text == "Sending…" -> TextMuted
         else -> WarnAmber
     }
@@ -197,7 +197,7 @@ private fun SecondDeviceSettings(app: OpenMemoApp) {
                         app.transport.sendAckTracked(MemoProtocol.setSecondDeviceAllowed(true))
                         reload()
                     }
-                }) { Text("Start pairing", color = HudGreen) }
+                }) { Text("Start pairing", color = Accent) }
             }
         }
         devices.forEach { d ->
@@ -679,7 +679,7 @@ private fun CloudKeyField(app: OpenMemoApp, provider: SpeechProvider) {
     val (text, color) = when {
         !hasKey -> "No key saved yet" to TextMuted
         check == null -> "Checking the key…" to TextMuted
-        check == "" -> "Key works ✓" to HudGreen
+        check == "" -> "Key works ✓" to Accent
         else -> check!! to DangerRed
     }
     Text(text, color = color, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))

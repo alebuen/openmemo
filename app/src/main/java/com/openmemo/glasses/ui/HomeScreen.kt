@@ -1,7 +1,22 @@
 package com.openmemo.glasses.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,19 +69,19 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(app: OpenMemoApp, onOpenTab: (AppTab) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenHeader("OpenMemo")
+        ScreenHeader("OpenMemo", overline = greeting())
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassesCard(app)
-            AiServiceCard(app, onClick = { onOpenTab(AppTab.AI) })
-            ActiveRecordingCard(app)
-            HandsFreeCard(app)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tile("Teleprompter", Icons.Default.Subtitles, Modifier.weight(1f)) { onOpenTab(AppTab.PROMPTER) }
-                Tile("Apps", Icons.Default.Apps, Modifier.weight(1f)) { onOpenTab(AppTab.APPS) }
+            Box(Modifier.entrance(0)) { GlassesCard(app) }
+            ActiveRecordingCard(app, Modifier.entrance(1), onClick = { onOpenTab(AppTab.RECORD) })
+            Box(Modifier.entrance(2)) { AiServiceCard(app, onClick = { onOpenTab(AppTab.AI) }) }
+            Box(Modifier.entrance(3)) { HandsFreeCard(app) }
+            Row(Modifier.entrance(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile("My day", "Timeline and notes", Icons.Default.Today, Modifier.weight(1f)) { onOpenTab(AppTab.DAY) }
+                Tile("Teleprompter", "Follows your voice", Icons.Default.Subtitles, Modifier.weight(1f)) { onOpenTab(AppTab.PROMPTER) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tile("Recordings", Icons.Default.FiberManualRecord, Modifier.weight(1f)) { onOpenTab(AppTab.RECORD) }
-                Tile("AI history", Icons.Default.AutoAwesome, Modifier.weight(1f)) { onOpenTab(AppTab.AI) }
+            Row(Modifier.entrance(5), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile("Apps", "Maps, news and more", Icons.Default.Apps, Modifier.weight(1f)) { onOpenTab(AppTab.APPS) }
+                Tile("Recordings", "Days and meetings", Icons.Default.FiberManualRecord, Modifier.weight(1f)) { onOpenTab(AppTab.RECORD) }
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -80,15 +95,22 @@ private fun GlassesCard(app: OpenMemoApp) {
     val glasses = remember(status.state) { app.transport.listBondedDevices() }
     GroupCard {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Visibility, null, tint = TextPrimary, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.width(12.dp))
+            val connected = status.state == ConnectionState.CONNECTED
+            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                if (connected) PulseRing(Accent, Modifier.size(80.dp), periodMs = 2400)
+                Box(Modifier.size(60.dp).clip(RoundedCornerShape(20.dp)).background(CardRaised), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Visibility, null, tint = if (connected) Accent else TextMuted, modifier = Modifier.size(30.dp))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(status.deviceName.ifBlank { settings.lastDeviceName }, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ConnectionChip(status.state)
-                    status.batteryPercent?.let { StatusChip("Battery $it%", TextMuted) }
+                    status.batteryPercent?.let { StatusChip("$it%", TextMuted) }
                 }
+                status.batteryPercent?.let { BatteryBar(it) }
             }
             when (status.state) {
                 ConnectionState.CONNECTED -> OutlinedButton(onClick = { app.transport.disconnect() }) { Text("Disconnect") }
@@ -109,7 +131,7 @@ private fun GlassesCard(app: OpenMemoApp) {
 
 @Composable
 fun ConnectionChip(state: ConnectionState) = when (state) {
-    ConnectionState.CONNECTED -> StatusChip("Connected", HudGreen, showDot = true)
+    ConnectionState.CONNECTED -> StatusChip("Connected", Accent, showDot = true)
     ConnectionState.CONNECTING, ConnectionState.PROBING -> StatusChip("Connecting…", WarnAmber, showDot = true)
     ConnectionState.ERROR -> StatusChip("Error", DangerRed, showDot = true)
     ConnectionState.DISCONNECTED -> StatusChip("Disconnected", TextMuted, showDot = true)
@@ -117,7 +139,7 @@ fun ConnectionChip(state: ConnectionState) = when (state) {
 
 @Composable
 fun AiLinkChip(state: AiLinkState) = when (state) {
-    AiLinkState.ONLINE -> StatusChip(state.label, HudGreen, showDot = true)
+    AiLinkState.ONLINE -> StatusChip(state.label, Accent, showDot = true)
     AiLinkState.CONNECTING, AiLinkState.OFFLINE -> StatusChip(state.label, WarnAmber, showDot = true)
     AiLinkState.UNAUTHORIZED -> StatusChip(state.label, DangerRed, showDot = true)
     AiLinkState.OFF -> StatusChip(state.label, TextMuted)
@@ -144,7 +166,7 @@ private fun AiServiceCard(app: OpenMemoApp, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ActiveRecordingCard(app: OpenMemoApp) {
+private fun ActiveRecordingCard(app: OpenMemoApp, modifier: Modifier, onClick: () -> Unit) {
     val active by app.recordings.active.collectAsState()
     val rec = active ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -156,12 +178,15 @@ private fun ActiveRecordingCard(app: OpenMemoApp) {
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, CardLine),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.FiberManualRecord, null, tint = DangerRed)
+            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                PulseRing(DangerRed, Modifier.size(28.dp))
+                Box(Modifier.size(11.dp).clip(CircleShape).background(DangerRed))
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 val what = if (rec.kind == RecordingKind.MEETING) "Recording meeting" else "All-day recording"
@@ -197,18 +222,42 @@ private fun HandsFreeCard(app: OpenMemoApp) {
 }
 
 @Composable
-private fun Tile(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+private fun Tile(label: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "tilePress")
     Card(
         onClick = onClick,
+        interactionSource = press,
         colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        shape = RoundedCornerShape(18.dp),
-        modifier = modifier.heightIn(min = 92.dp)
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, CardLine),
+        modifier = modifier.heightIn(min = 108.dp).scale(scale)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(icon, null, tint = HudGreen, modifier = Modifier.size(26.dp))
-            Text(label, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Icon(icon, null, tint = Accent, modifier = Modifier.size(24.dp))
+            Column {
+                Text(label, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(subtitle, color = TextMuted, fontSize = 12.sp)
+            }
         }
     }
+}
+
+/** Battery level as a thin amber bar that fills when it first appears. */
+@Composable
+private fun BatteryBar(percent: Int) {
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(percent) { fill.animateTo(percent / 100f, tween(1100, easing = FastOutSlowInEasing)) }
+    Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(CardRaised)) {
+        Box(Modifier.fillMaxWidth(fill.value).height(5.dp).clip(CircleShape).background(Accent))
+    }
+}
+
+private fun greeting(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> "Good morning"
+    in 12..17 -> "Good afternoon"
+    else -> "Good evening"
 }
 
 fun formatElapsed(ms: Long): String {

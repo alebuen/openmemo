@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.ui.GroupCard
-import com.openmemo.glasses.ui.HudGreen
+import com.openmemo.glasses.ui.Accent
 import com.openmemo.glasses.ui.SwitchRow
 import com.openmemo.glasses.ui.TextMuted
 import com.openmemo.glasses.ui.TextPrimary
@@ -46,7 +46,7 @@ fun MapsScreen(app: OpenMemoApp) {
             if (h == null) {
                 Text("Not navigating", color = TextMuted, modifier = Modifier.padding(vertical = 14.dp))
             } else {
-                Text(h.distanceToNext.ifBlank { "—" }, color = HudGreen, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                Text(h.distanceToNext.ifBlank { "—" }, color = Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                 Text(h.instruction, color = TextPrimary, fontSize = 16.sp)
                 Text("${h.remainingDistance} · ${h.remainingTime} left", color = TextMuted, fontSize = 13.sp)
                 Button(onClick = { bridge.reopenOnGlasses() }, modifier = Modifier.padding(vertical = 10.dp)) { Text("Show on glasses") }

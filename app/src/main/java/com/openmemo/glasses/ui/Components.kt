@@ -1,6 +1,16 @@
 package com.openmemo.glasses.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -47,22 +60,41 @@ import androidx.compose.ui.unit.sp
 
 /** Screen title row with an optional back arrow and trailing actions. */
 @Composable
-fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+fun ScreenHeader(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    overline: String? = null,
+    actions: @Composable () -> Unit = {}
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = if (onBack == null) 16.dp else 4.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = if (onBack == null) 18.dp else 8.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary) }
+            RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+            Spacer(Modifier.width(10.dp))
         }
-        Text(title, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            if (overline != null) Text(overline, color = TextMuted, fontSize = 13.sp)
+            Text(title, color = TextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, maxLines = 1)
+        }
         actions()
         // Every tab's header (not the settings pages, which have Back) opens Settings.
         val openSettings = LocalOpenSettings.current
         if (onBack == null && openSettings != null) {
-            IconButton(onClick = openSettings) { Icon(Icons.Default.Settings, "Settings", tint = TextMuted) }
+            Spacer(Modifier.width(8.dp))
+            RoundIconButton(Icons.Default.Settings, "Settings", openSettings)
         }
     }
+}
+
+/** Small round icon button on a card-coloured disc, used in headers. */
+@Composable
+fun RoundIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(SurfaceCard).border(1.dp, CardLine, CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, description, tint = TextMuted, modifier = Modifier.size(20.dp)) }
 }
 
 /** Opens Settings; provided by the app's root around the tabs. */
@@ -73,7 +105,8 @@ val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
 fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, CardLine),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), content = content)
@@ -83,13 +116,13 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 @Composable
 fun SectionLabel(text: String) {
     Text(
-        text.uppercase(), color = HudGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp)
+        text.uppercase(), color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
+        modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 2.dp)
     )
 }
 
 @Composable
-fun RowDivider() = HorizontalDivider(color = SurfaceDark, thickness = 1.dp)
+fun RowDivider() = HorizontalDivider(color = CardLine, thickness = 1.dp)
 
 /** Title + optional subtitle, with a trailing slot. Clickable when [onClick] is set. */
 @Composable
@@ -111,7 +144,9 @@ fun SettingRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = TextMuted.copy(alpha = alpha), modifier = Modifier.size(22.dp))
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(CardRaised), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = TextMuted.copy(alpha = alpha), modifier = Modifier.size(20.dp))
+            }
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -177,7 +212,7 @@ fun SliderRow(label: String, value: Int, range: IntRange, onValueChange: (Int) -
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, color = TextPrimary, fontSize = 15.sp)
-            Text("$value", color = HudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("$value", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Slider(
             value = value.toFloat(),
@@ -195,7 +230,7 @@ fun StatusChip(text: String, color: Color, showDot: Boolean = false) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showDot) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(6.dp))
         }
         Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -208,7 +243,8 @@ fun StatusChip(text: String, color: Color, showDot: Boolean = false) {
 fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, CardLine),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -222,3 +258,23 @@ fun SectionCard(title: String, content: @Composable () -> Unit) {
 @Composable
 fun SettingToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) =
     SwitchRow(label, checked, onChange = onCheckedChange)
+
+/** A ring that grows and fades out on a loop, drawn behind a "live" element (connected glasses, now, recording). */
+@Composable
+fun PulseRing(color: Color, modifier: Modifier = Modifier, periodMs: Int = 1800) {
+    val t by rememberInfiniteTransition(label = "pulse").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(periodMs, easing = LinearOutSlowInEasing)), label = "pulseT"
+    )
+    Canvas(modifier) {
+        val r = size.minDimension / 2
+        drawCircle(color.copy(alpha = (1f - t) * 0.6f), radius = r * (0.55f + 0.45f * t), style = Stroke(width = 1.5.dp.toPx()))
+    }
+}
+
+/** Fades and lifts content in once, [index] steps after the screen appears. */
+@Composable
+fun Modifier.entrance(index: Int): Modifier {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(480, delayMillis = 40 + index * 55, easing = FastOutSlowInEasing)) }
+    return graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 14.dp.toPx() }
+}

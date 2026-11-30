@@ -85,7 +85,7 @@ fun AiScreen(app: OpenMemoApp) {
 
 @Composable
 private fun UserBubble(app: OpenMemoApp, item: InboxItem) {
-    Bubble(alignEnd = true, color = HudGreenDim.copy(alpha = 0.35f)) {
+    Bubble(alignEnd = true, color = AccentDeep.copy(alpha = 0.35f)) {
         Text(item.text, color = TextPrimary, fontSize = 14.sp)
         Text(timeOf(item.timeMs), color = TextMuted, fontSize = 11.sp)
     }

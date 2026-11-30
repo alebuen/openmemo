@@ -135,7 +135,7 @@ fun NotificationsScreen(app: OpenMemoApp) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (listenerConnected) "Notification Access: ACTIVE" else "Notification Access: OFF",
-                        color = if (listenerConnected) HudGreen else WarnAmber,
+                        color = if (listenerConnected) Accent else WarnAmber,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -152,7 +152,7 @@ fun NotificationsScreen(app: OpenMemoApp) {
                         context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (listenerConnected) SurfaceDark else HudGreen
+                        containerColor = if (listenerConnected) SurfaceDark else Accent
                     )
                 ) {
                     Text(if (listenerConnected) "Settings" else "Enable Access")
@@ -304,7 +304,7 @@ fun NotificationsScreen(app: OpenMemoApp) {
                                 ) {
                                     Text(
                                         "${item.appName} · ${item.title}",
-                                        color = HudGreen,
+                                        color = Accent,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         modifier = Modifier.weight(1f)
@@ -318,7 +318,7 @@ fun NotificationsScreen(app: OpenMemoApp) {
                                 if (item.repliedText != null) {
                                     Text(
                                         "Replied: ${item.repliedText}",
-                                        color = HudGreenDim,
+                                        color = AccentDeep,
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(top = 4.dp)
                                     )

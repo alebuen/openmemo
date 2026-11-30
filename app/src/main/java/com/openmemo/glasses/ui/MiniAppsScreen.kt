@@ -143,7 +143,7 @@ fun CustomMiniAppsSection(app: OpenMemoApp) {
                 } else {
                     val pages = running.payload.split("---").map { it.trim() }.filter { it.isNotEmpty() }
                     val cur = pages.getOrElse(pageIdx.coerceIn(0, (pages.size - 1).coerceAtLeast(0))) { "" }
-                    Text(cur, color = HudGreen, fontSize = 14.sp)
+                    Text(cur, color = Accent, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { pageIdx = (pageIdx - 1).coerceAtLeast(0) }) { Text("Prev") }
@@ -274,7 +274,7 @@ fun ProtocolLabSubTab(app: OpenMemoApp) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 logs.asReversed().take(50).forEach { entry ->
                     val color = when (entry.direction) {
-                        "TX" -> HudGreen
+                        "TX" -> Accent
                         "RX" -> Color(0xFF40C4FF)
                         else -> TextMuted
                     }
