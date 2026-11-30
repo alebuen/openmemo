@@ -26,8 +26,9 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /**
- * Google sign-in with the user's own Google Cloud app instead of OpenMemo's: a "Desktop app" OAuth client whose
- * client ID and secret the user enters in Settings → Storage. Sign-in runs in the browser (OAuth with PKCE and a
+ * Google sign-in with a "Desktop app" OAuth client: OpenMemo's default one (built in from the git-ignored
+ * google-oauth.properties, see app/build.gradle.kts) or the user's own, whose client ID and secret they enter
+ * in Settings → Storage. Sign-in runs in the browser (OAuth with PKCE and a
  * loopback redirect to this phone, http://127.0.0.1:port), once; the refresh token is kept encrypted and access
  * tokens are refreshed silently. Google meant this flow for computers; it works on the phone because the
  * redirect is caught by the app itself.
@@ -40,12 +41,18 @@ class OwnGoogleApp(context: Context, private val secrets: SecretStore) {
     @Volatile private var accessToken: String? = null
     @Volatile private var expiresAtMs = 0L
 
-    data class State(val configured: Boolean, val signedIn: Boolean, val busy: Boolean = false, val error: String? = null)
+    /** [custom] = the user's own app instead of the built-in default. */
+    data class State(val configured: Boolean, val signedIn: Boolean, val custom: Boolean, val busy: Boolean = false, val error: String? = null)
 
-    private val _state = MutableStateFlow(State(configured = clientId.isNotEmpty(), signedIn = secrets.googleSecret(REFRESH).isNotEmpty()))
+    private val _state = MutableStateFlow(State(configured = clientId.isNotEmpty(), signedIn = secrets.googleSecret(REFRESH).isNotEmpty(), custom = custom))
     val state: StateFlow<State> = _state.asStateFlow()
 
-    val clientId: String get() = prefs.getString("client_id", "").orEmpty()
+    private val custom: Boolean get() = prefs.contains("client_id")
+
+    /** The user's own client, else the built-in default (empty when the build has none). */
+    val clientId: String get() = prefs.getString("client_id", null) ?: com.openmemo.glasses.BuildConfig.GOOGLE_CLIENT_ID
+
+    private fun clientSecret(): String = if (custom) secrets.googleSecret(SECRET) else com.openmemo.glasses.BuildConfig.GOOGLE_CLIENT_SECRET
 
     /** Uses the user's app from now on (until [clear]); the next step is [signIn]. */
     fun configure(id: String, secret: String) {
@@ -53,16 +60,16 @@ class OwnGoogleApp(context: Context, private val secrets: SecretStore) {
         secrets.setGoogleSecret(SECRET, secret.trim())
         secrets.setGoogleSecret(REFRESH, "")
         accessToken = null
-        _state.value = State(configured = true, signedIn = false)
+        _state.value = State(configured = true, signedIn = false, custom = true)
     }
 
-    /** Back to OpenMemo's own app (the phone's account picker). */
+    /** Back to OpenMemo's default app; sign in again. */
     fun clear() {
         prefs.edit().remove("client_id").apply()
         secrets.setGoogleSecret(SECRET, "")
         secrets.setGoogleSecret(REFRESH, "")
         accessToken = null
-        _state.value = State(configured = false, signedIn = false)
+        _state.value = State(configured = clientId.isNotEmpty(), signedIn = false, custom = false)
     }
 
     /** The scopes changed (Gmail switched on): the old sign-in doesn't cover them, so sign in again. */
@@ -133,7 +140,7 @@ class OwnGoogleApp(context: Context, private val secrets: SecretStore) {
             result.onSuccess { res ->
                 res.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { secrets.setGoogleSecret(REFRESH, it) }
                 remember(res)
-                _state.value = State(configured = true, signedIn = true)
+                _state.value = State(configured = true, signedIn = true, custom = custom)
             }.onFailure { e ->
                 Log.w(TAG, "own Google app sign-in failed: ${e.message}")
                 _state.value = _state.value.copy(busy = false, error = e.message)
@@ -151,7 +158,7 @@ class OwnGoogleApp(context: Context, private val secrets: SecretStore) {
 
     /** POST to Google's token endpoint with the client credentials; null when Google says no. */
     private fun tokenRequest(form: FormBody.Builder): JSONObject? {
-        val body = form.add("client_id", clientId).add("client_secret", secrets.googleSecret(SECRET)).build()
+        val body = form.add("client_id", clientId).add("client_secret", clientSecret()).build()
         http.newCall(Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()).execute().use { res ->
             val text = res.body?.string().orEmpty()
             if (res.code in 400..499) {
