@@ -90,6 +90,7 @@ class RecordingManager(
 
     /** Starts all-day recording on app start if the user enabled it. */
     fun restoreAllDay() {
+        deleteOldAudio()
         if (settingsStore.settings.value.allDayEnabled && _active.value == null) startAllDay()
     }
 
@@ -315,7 +316,27 @@ class RecordingManager(
     private fun memoryFile(recordingId: String) =
         File(File(rootDir, recordingId).apply { mkdirs() }, "part-${System.currentTimeMillis()}.ogg")
 
+    /**
+     * Frees storage: audio older than [KEEP_AUDIO_DAYS] is deleted once its text is saved (the transcript
+     * stays). Audio that hasn't been transcribed yet is kept until it is.
+     */
+    fun deleteOldAudio() {
+        val cutoff = System.currentTimeMillis() - KEEP_AUDIO_DAYS * 24 * 3600_000L
+        var freed = 0L
+        for (meta in _recordings.value) {
+            val old = localParts(meta).filter { it.lastModified() < cutoff }
+            val transcribed = when {
+                meta.kind == RecordingKind.ALL_DAY -> old - untranscribedParts(meta).toSet()
+                meta.transcript != null -> old
+                else -> emptyList()
+            }
+            transcribed.forEach { freed += it.length(); it.delete() }
+        }
+        if (freed > 0) Log.i(TAG, "deleted ${freed / 1_000_000} MB of transcribed audio older than $KEEP_AUDIO_DAYS days")
+    }
+
     private fun emitPart(rec: ActiveRecording, closed: ClosedPart, lastPart: Boolean) {
+        deleteOldAudio()
         // All-day recordings are summarized by schedule on the service, never "finished".
         val last = lastPart && rec.kind == RecordingKind.MEETING
         val meta = if (last) updateMeta(rec.id) { it.copy(finished = true) } else metaOf(rec.id)!!
@@ -437,6 +458,8 @@ class RecordingManager(
 
     companion object {
         const val TAG = "OpenMemoRecorder"
+        /** Days to keep a recording's audio after its text is saved. */
+        const val KEEP_AUDIO_DAYS = 7
         private const val TRANSCRIBED_LIST = "transcribed-parts.txt"
 
         /** Meetings are AAC (.m4a); all-day audio from the glasses is Ogg Opus (.ogg). */
