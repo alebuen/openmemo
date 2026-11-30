@@ -169,7 +169,7 @@ private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
         GroupCard {
             d.questions.forEachIndexed { i, q ->
                 if (i > 0) RowDivider()
-                GapQuestion(q) { answer -> app.dayDigests.answer(day, q, answer) }
+                GapQuestion(q, onSkip = { app.dayDigests.skip(day, q.text) }) { answer -> app.dayDigests.answer(day, q.text, answer) }
             }
         }
     }
@@ -207,12 +207,22 @@ private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
     }
 }
 
+/** A question with one-tap suggested answers, a field for your own, and Skip. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GapQuestion(question: String, onAnswer: (String) -> Unit) {
-    var answer by remember(question) { mutableStateOf("") }
+private fun GapQuestion(question: DayAssistant.Digest.Question, onSkip: () -> Unit, onAnswer: (String) -> Unit) {
+    var answer by remember(question.text) { mutableStateOf("") }
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(question, color = TextPrimary, fontSize = 14.sp,
-            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(question.text, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f),
+                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+            TextButton(onClick = onSkip) { Text("Skip", color = TextMuted) }
+        }
+        if (question.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            question.options.forEach { option ->
+                androidx.compose.material3.AssistChip(onClick = { onAnswer(option) }, label = { Text(option) })
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(answer, { answer = it }, singleLine = true, label = { Text("Your answer") }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(6.dp))

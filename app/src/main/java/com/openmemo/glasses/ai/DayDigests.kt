@@ -71,11 +71,14 @@ class DayDigests(
         val st = flow.value
         flow.value = st.copy(
             answers = st.answers + (question to answer),
-            digest = st.digest?.copy(questions = st.digest.questions - question)
+            digest = st.digest?.copy(questions = st.digest.questions.filter { it.text != question })
         )
         save(id, flow.value)
         refreshNow(dayStartMs)
     }
+
+    /** The user doesn't want to answer: drop the question and don't ask it again. */
+    fun skip(dayStartMs: Long, question: String) = answer(dayStartMs, question, SKIPPED)
 
     fun toggleTask(dayStartMs: Long, task: String) {
         val id = DayTimeline.dayId(dayStartMs)
@@ -97,7 +100,9 @@ class DayDigests(
         Log.i(TAG, "$id: updating the digest")
         val flow = flowOf(id)
         flow.value = flow.value.copy(updating = true, error = null)
-        val answers = flow.value.answers.joinToString("\n") { (q, a) -> "Q: $q\nA: $a" }
+        val answers = flow.value.answers.joinToString("\n") { (q, a) ->
+            "Q: $q\nA: " + if (a == SKIPPED) "(skipped by the user; don't ask it again)" else a
+        }
         val result = runCatching { DayAssistant.digest(key, meta.title, notes, timeline.contextText(dayStartMs), answers) }
         lastRefresh[id] = System.currentTimeMillis()
         flow.value = result.fold(
@@ -120,7 +125,7 @@ class DayDigests(
                 .put("summary", d.summary)
                 .put("tasks", JSONArray(d.tasks.map { JSONObject().put("text", it.text).put("time", it.time).put("who", it.who) }))
                 .put("people", JSONArray(d.people.map { JSONObject().put("name", it.name).put("about", it.about) }))
-                .put("questions", JSONArray(d.questions)).toString(1))
+                .put("questions", JSONArray(d.questions.map { JSONObject().put("q", it.text).put("options", JSONArray(it.options)) })).toString(1))
         }
         file(id, "answers.json").writeText(JSONArray(st.answers.map { (q, a) -> JSONObject().put("q", q).put("a", a) }).toString(1))
         file(id, "tasks-done.json").writeText(JSONArray(st.doneTasks.toList()).toString())
@@ -136,7 +141,7 @@ class DayDigests(
                     .map { DayAssistant.Digest.Task(it.getString("text"), it.getString("time"), it.getString("who")) } },
                 arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                     .map { DayAssistant.Digest.Person(it.getString("name"), it.getString("about")) } },
-                arr("questions").let { a -> (0 until a.length()).map { a.getString(it) } }
+                DayAssistant.parseQuestions(arr("questions"))
             )
         }
         val answersFile = file(id, "answers.json")
@@ -151,5 +156,6 @@ class DayDigests(
     private companion object {
         const val TAG = "OpenMemoDigest"
         const val MIN_INTERVAL_MS = 10 * 60_000L
+        const val SKIPPED = "(skipped)"
     }
 }

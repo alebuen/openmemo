@@ -76,15 +76,17 @@ object DayAssistant {
         "You keep the user's digest of their day from notes their smart glasses took, their timeline (meetings, people, " +
             "details they added, what they marked important or not) and their answers to your earlier questions. Answer " +
             "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
-            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [string]}. summary: the story of the day " +
+            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}]}. summary: the story of the day " +
             "in time order, a few short paragraphs, connecting related things; leave out what the user marked not important. " +
             "tasks: what the user was asked to do, promised or decided to do (who = who asked or is involved). people: who " +
             "the user met or talked with and what about. questions: at most 5 short questions whose answers would fill real " +
-            "gaps (who an unnamed speaker was, what a vague item refers to, the outcome of something open); never repeat a " +
-            "question already answered. Write in the language most of the notes are in."
+            "gaps (who an unnamed speaker was, what a vague item refers to, the outcome of something open), each with 2-4 " +
+            "short likely answers in options, taken from the day's people, calendar invitees, names in the notes and the " +
+            "user's earlier answers, so the user can answer with one tap; never repeat a question already answered or skipped. Write in the language most of the notes are in."
 
     /** The day digest: story, tasks, people, and questions to fill the gaps. */
-    data class Digest(val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<String>) {
+    data class Digest(val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<Question>) {
+        data class Question(val text: String, val options: List<String>)
         data class Task(val text: String, val time: String, val who: String)
         data class Person(val name: String, val about: String)
     }
@@ -101,8 +103,15 @@ object DayAssistant {
                 .map { Digest.Task(it.optString("text"), it.optString("time"), it.optString("who")) } },
             people = arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                 .map { Digest.Person(it.optString("name"), it.optString("about")) } },
-            questions = arr("questions").let { a -> (0 until a.length()).map { a.getString(it) } }
+            questions = parseQuestions(arr("questions"))
         )
+    }
+
+    /** [{"q", "options"}] (older digests stored plain strings). */
+    fun parseQuestions(a: JSONArray): List<Digest.Question> = (0 until a.length()).map { i ->
+        val o = a.optJSONObject(i)
+        if (o == null) Digest.Question(a.getString(i), emptyList())
+        else Digest.Question(o.getString("q"), o.optJSONArray("options")?.let { op -> (0 until op.length()).map { op.getString(it) } }.orEmpty())
     }
 
     private fun chat(apiKey: String, instructions: String, content: String, json: Boolean = false): String {
