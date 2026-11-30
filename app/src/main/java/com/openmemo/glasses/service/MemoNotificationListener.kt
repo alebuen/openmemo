@@ -53,6 +53,9 @@ object NotificationBridge {
     @Volatile
     private var activeService: MemoNotificationListener? = null
 
+    /** What of each notification the glasses haven't shown yet. */
+    internal val news = NotificationNews()
+
     private val _items = MutableStateFlow<List<CapturedNotification>>(emptyList())
     val items: StateFlow<List<CapturedNotification>> = _items.asStateFlow()
 
@@ -181,6 +184,7 @@ class MemoNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null) return
         if (Plugins.all.any { it.onNotificationRemoved(sbn) }) return
+        NotificationBridge.news.forget(sbn.key)
         NotificationBridge.removeByKey(sbn.key)
     }
 
@@ -199,6 +203,8 @@ class MemoNotificationListener : NotificationListenerService() {
 
         val n = sbn.notification ?: return
         if ((n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
+        // A group summary ("5 new messages") repeats the chats it groups, which come as their own notifications.
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (n.category in IGNORED_CATEGORIES) return
         val extras = n.extras ?: Bundle.EMPTY
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
@@ -247,12 +253,19 @@ class MemoNotificationListener : NotificationListenerService() {
             replyAction = replyAct,
             remoteInput = replyInput
         )
-        val shouldPush = pushToGlasses && cfg.notificationsEnabled && !GlassesDisplayOwner.muteNotifications
+        val style = androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        val messages = style?.messages.orEmpty().map {
+            ChatMessage(it.timestamp, it.person?.name?.toString().orEmpty(), it.text?.toString().orEmpty())
+        }
+        val canPush = pushToGlasses && cfg.notificationsEnabled && !GlassesDisplayOwner.muteNotifications
+        // Only what the glasses haven't shown yet, so a re-posted chat doesn't repeat its earlier messages.
+        val news = NotificationBridge.news.newText(sbn.key, messages, fullText, isGroup = style?.isGroupConversation == true, show = canPush)
+        val shouldPush = canPush && news != null
         NotificationBridge.addOrUpdate(item, pushedToGlasses = shouldPush)
 
         if (shouldPush) {
             scope.launch {
-                pushNotificationToGlasses(app, item)
+                pushNotificationToGlasses(app, item.copy(fullText = news!!, summaryText = news))
             }
         }
     }
