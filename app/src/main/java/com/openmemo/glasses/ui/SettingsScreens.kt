@@ -59,7 +59,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import com.openmemo.glasses.data.AppTab
-import com.openmemo.glasses.data.GlassesShortcut
+import androidx.compose.runtime.key
 import com.openmemo.glasses.data.LongPressAction
 import com.openmemo.glasses.protocol.DataPackage
 import com.openmemo.glasses.protocol.MemoProtocol
@@ -139,12 +139,7 @@ private class GlassesApply(private val app: OpenMemoApp, private val scope: Coro
         scope.launch {
             result = "Sending…"
             val ack = app.transport.sendAckTracked(pkg, waitAck = true, timeoutMs = 3000L)
-            val status = ack?.bodyFields?.firstOrNull()?.asUint8()
-            result = when {
-                ack == null -> "Not confirmed (glasses connected?)"
-                status == null || status == 0 -> "Applied ✓"
-                else -> "Rejected by glasses (code $status)"
-            }
+            result = settingReply(ack)
         }
     }
 }
@@ -159,7 +154,7 @@ private fun rememberGlassesApply(app: OpenMemoApp): GlassesApply {
 private fun ApplyResult(apply: GlassesApply) {
     val text = apply.result ?: return
     val color = when {
-        text.startsWith("Applied") -> Accent
+        text.startsWith("Acknowledged") -> Accent
         text == "Sending…" -> TextMuted
         else -> WarnAmber
     }
@@ -271,21 +266,13 @@ private fun PairingSettings(app: OpenMemoApp) {
 @Composable
 private fun GlassesSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
-    val panelApply = rememberGlassesApply(app)
+    val link by app.transport.status.collectAsState()
     val displayApply = rememberGlassesApply(app)
 
     PairingSettings(app)
-    SectionLabel("Shortcuts panel")
-    GroupCard {
-        listOf("Left", "Middle", "Right").forEachIndexed { slot, name ->
-            if (slot > 0) RowDivider()
-            ChoiceRow(name, GlassesShortcut.entries, s.shortcutsPanel[slot], label = { it.label }) { choice ->
-                val panel = s.shortcutsPanel.toMutableList().also { it[slot] = choice }
-                app.settingsStore.update { it.copy(shortcutsPanel = panel) }
-                panelApply.send(MemoProtocol.setShortcutsPanel(panel[0].id, panel[1].id, panel[2].id))
-            }
-        }
-        ApplyResult(panelApply)
+    key(link.state, link.deviceAddress) {
+        QuickMenuSettings(app, link)
+        DashboardSettings(app, link.state == ConnectionState.CONNECTED, s.dashboardDraft)
     }
 
     SectionLabel("Temple button")

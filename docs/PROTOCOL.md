@@ -56,6 +56,7 @@ Most commands are acknowledged with a reply on the same service/command/eventId 
 | Cmd | Payload | Meaning |
 |---|---|---|
 | `0x01` | – | Main-channel probe (send first after connecting) **verified** |
+| `0x06` | No fields → String containing JSON | Read settings. `hd_feature` is a **string** containing three Quick Menu IDs, e.g. `"[1,4,3]"`. `bat`, `brt`, `autobrt`, `pos`, `dist` and `light_ut` report battery and display state. Tested offline on stock 1.0.4.83. |
 | `0x0A` | Int8 0..8 | Image height |
 | `0x0B` | Int8 0..8 | Image distance, 1.0 m + 0.5 m per step |
 | `0x0E` | Int8 1..10 | Screen brightness |
@@ -67,7 +68,7 @@ Most commands are acknowledged with a reply on the same service/command/eventId 
 | `0x44` / `0x45` | Int (glasses → phone) / Int8 | Memo Memory switched on the glasses / reply 0 = done |
 | `0x11` | JSON meta + Bytes per glyph | Upload 1-bpp font glyphs (how OpenMemo adds Hebrew) **verified** |
 | `0x16` | Int8 5..20 | Seconds the screen stays on |
-| `0x28` | – | Query device status (reply JSON: battery, brightness, screenHeight, ...) |
+| `0x28` | – | Usage reporting, **not** device settings |
 | `0x33` | Int8 0/1 | Wake on head-up |
 | `0x34` | Int (glasses → phone) | A shortcuts-panel slot was picked; value = shortcut id |
 | `0x37` | JSON `[left,middle,right]` | Shortcuts panel slots (shortcut ids) **verified (ACK)** |
@@ -81,9 +82,14 @@ Shortcut ids: 0 Ask AI, 1 Recorder, 2 Teleprompter, 3 Translate, 4 Play/pause, 5
 
 | Cmd | Payload | Meaning |
 |---|---|---|
-| `0x01` | Int8 | Clock style |
+| `0x01` / `0x02` | Int8 | Clock preset. Both reach the stock style writer on 1.0.4.83. `0x02` is not timestamp sync. |
+| `0x07` | Int8 wake card + JSON `[]` + JSON ordered IDs | Replace visible cards and select one independently of position. The firmware stores the order and selection separately. Tested offline against the stock handlers and launcher with simulated storage, not a physical reboot. |
 | `0x08` | Int8 slot + JSON `[{"id","ti","ts","c"}]` | Calendar events (≤ 15); slot 2 + `[]` clears notifications **verified** |
 | `0x08` | Int8 `6` + JSON `[{"c","id","src","t"}]` + Int8 `1` | News card: headline, positive id, source, time; the official app sends ≤ 3 **ACK verified** |
+
+The editor offers Notifications (2), Calendar (10), Stocks (4), News (6), Idea Notes (8), Media/lyrics (12) and To-Do (9). Example: `10`, `[]`, `[6,10,4,2]` selects Calendar with News first. OpenMemo keeps a phone draft because `01/06` does **not** report the dashboard list. It never sends this draft on reconnect. A dashboard ACK confirms receipt only. Quick Menu readback confirms the three reported IDs, not that every ID resolves to a native action.
+
+The Android unit tests share a packet and stock status fixture with an optional offline check. With the local 1.0.4.83 inspection folder and its `music-profile` Unicorn scripts, run `python tools/verify-native-settings.py /path/to/inspection-1.0.4.83` from the project root. This runs the packet through the original settings handlers and compares the launcher's restored order and selection. It does not use a Bluetooth radio.
 
 ### Live text (`0x03`)
 

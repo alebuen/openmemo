@@ -17,6 +17,9 @@ import com.openmemo.glasses.protocol.MemoProtocol
 import com.openmemo.glasses.protocol.PacketStreamAssembler
 import com.openmemo.glasses.protocol.TlvCodec
 import com.openmemo.glasses.protocol.TlvField
+import com.openmemo.glasses.protocol.metadataObjects
+import com.openmemo.glasses.protocol.reportedShortcutSlots
+import com.openmemo.glasses.protocol.withDisplayStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
+import kotlinx.coroutines.flow.update
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -64,6 +67,7 @@ data class GlassesStatus(
     val batteryPercent: Int? = null,
     val isWearing: Boolean? = null,
     val firmwareVersion: String = "",
+    val shortcutSlots: List<Int>? = null, // last 01/06 read from this connection, not phone preferences
     val hebrewUploadStatus: String = "Not uploaded yet",
     val lastError: String = ""
 )
@@ -317,7 +321,7 @@ class GlassesTransport(
         if (_status.value.state != ConnectionState.DISCONNECTED) {
             log("SYS", "Disconnected ($reason)")
         }
-        _status.value = _status.value.copy(state = ConnectionState.DISCONNECTED)
+        _status.update { it.copy(state = ConnectionState.DISCONNECTED, shortcutSlots = null) }
     }
 
     private fun startReaderLoop() {
@@ -335,6 +339,7 @@ class GlassesTransport(
                     for (ev in events) {
                         val f = ev.frame
                         val key = "${f.serviceId}:${f.commandId}:${f.eventId}"
+                        val readingSettings = f.serviceId == MemoProtocol.SVC_SYSTEM && f.commandId == 0x06
                         if (ev.fullPackage != null) {
                             log(
                                 "RX",
@@ -343,11 +348,13 @@ class GlassesTransport(
                                 ),
                                 TlvCodec.toHex(slice)
                             )
-                            pendingAcks.remove(key)?.complete(ev.fullPackage)
+                            // A successful receipt isn't the STRING payload. Wait for data or an error.
+                            if (readingSettings && ev.fullPackage.bodyFields.singleOrNull() == TlvField.status(0)) continue
                             handleIncomingPackage(ev.fullPackage)
+                            pendingAcks.remove(key)?.complete(ev.fullPackage)
                         } else if (f.isAckOnly) {
                             log("RX", "ACK svc=0x%02X cmd=0x%02X ev=%d".format(f.serviceId, f.commandId, f.eventId), TlvCodec.toHex(slice))
-                            pendingAcks.remove(key)?.complete(DataPackage(f.serviceId, f.commandId, emptyList()))
+                            if (!readingSettings) pendingAcks.remove(key)?.complete(DataPackage(f.serviceId, f.commandId, emptyList()))
                         }
                     }
                 }
@@ -418,6 +425,9 @@ class GlassesTransport(
 
         val writeOk = writeMutex.withLock {
             try {
+                if (pkg.serviceId == MemoProtocol.SVC_SYSTEM && pkg.commandId == 0x37) {
+                    _status.update { it.copy(shortcutSlots = null) } // don't base another edit on pre-write IDs
+                }
                 for ((idx, frame) in frames.withIndex()) {
                     out.write(frame)
                     out.flush()
@@ -543,41 +553,24 @@ class GlassesTransport(
     @Volatile
     var lastDisplayEditMs = 0L
 
-    /** Adopts the display settings the glasses report (status JSON), unless the user is adjusting them now. */
-    private fun syncDisplaySettings(obj: JSONObject) {
-        if (System.currentTimeMillis() - lastDisplayEditMs < 3_000L) return
-        if (listOf("brightness", "screenHeight", "screenDistance", "screenOnTime", "autoBrightness").none { obj.has(it) }) return
-        settingsStore.update { s ->
-            s.copy(
-                deviceBrightness = obj.optInt("brightness", s.deviceBrightness).coerceIn(1, 10),
-                screenHeight = obj.optInt("screenHeight", s.screenHeight).coerceIn(0, 8),
-                screenDistance = obj.optInt("screenDistance", s.screenDistance).coerceIn(0, 8),
-                screenOnTimeSec = obj.optInt("screenOnTime", s.screenOnTimeSec).coerceIn(5, 20),
-                autoBrightness = if (obj.has("autoBrightness")) obj.optInt("autoBrightness") == 1 else s.autoBrightness
-            )
-        }
-    }
-
     private fun handleIncomingPackage(pkg: DataPackage) {
         _events.tryEmit(GlassesEvent.IncomingPackage(pkg))
-
-        // Parse JSON / status metadata when available
-        for (f in pkg.bodyFields) {
-            if (f.type == 0x05) { // JSON
-                runCatching {
-                    val obj = JSONObject(f.asUtf8())
-                    if (obj.has("bat") || obj.has("battery") || obj.has("glass_battery")) {
-                        val b = obj.optInt("bat", obj.optInt("battery", obj.optInt("glass_battery", -1)))
-                        if (b in 0..100) _status.value = _status.value.copy(batteryPercent = b)
-                    }
-                    if (obj.has("device_fw_version")) {
-                        _status.value = _status.value.copy(firmwareVersion = obj.optString("device_fw_version"))
-                    }
-                    syncDisplaySettings(obj)
-                    if (obj.has("wear_state")) {
-                        _status.value = _status.value.copy(isWearing = obj.optInt("wear_state", 0) == 1)
-                    }
-                }
+        val metadata = pkg.metadataObjects()
+        val deviceStatus = pkg.serviceId == MemoProtocol.SVC_SYSTEM && pkg.commandId == 0x06
+        if (deviceStatus) {
+            val slots = pkg.reportedShortcutSlots(metadata)
+            _status.update { it.copy(shortcutSlots = slots) }
+        }
+        for (obj in metadata) {
+            val battery = obj.optInt("bat", obj.optInt("battery", obj.optInt("glass_battery", -1)))
+            val versionKey = if (pkg.serviceId == MemoProtocol.SVC_SYSTEM && pkg.commandId == 0x02) "ver" else "device_fw_version"
+            _status.update { it.copy(
+                batteryPercent = if (battery in 0..100) battery else it.batteryPercent,
+                firmwareVersion = obj.optString(versionKey, it.firmwareVersion),
+                isWearing = if (obj.has("wear_state")) obj.optInt("wear_state") == 1 else it.isWearing
+            ) }
+            if (System.currentTimeMillis() - lastDisplayEditMs >= 3_000L) {
+                settingsStore.update { it.withDisplayStatus(obj, stock = deviceStatus) }
             }
         }
 

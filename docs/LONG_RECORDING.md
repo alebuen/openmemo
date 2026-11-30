@@ -190,7 +190,7 @@ Packet layout (CONFIRMED unless marked):
 
 | # | Item | Live test that settles it |
 |---|---|---|
-| 1 | `0x32` really toggles long recording (and Int8 0/1 is the right encoding) | Send `01/32 [Int8 1]`; expect ACK plus `01/3C [Int8 1]`, then `01/32 [Int8 0]` → `01/3C [Int8 0]`. Also read `01/28` status JSON before and after for a long-record field. |
+| 1 | `0x32` really toggles long recording (and Int8 0/1 is the right encoding) | Send `01/32 [Int8 1]`; expect ACK plus `01/3C [Int8 1]`, then `01/32 [Int8 0]` → `01/3C [Int8 0]`. Also query `01/06` before and after for `long_record` in its STRING-wrapped status JSON. |
 | 2 | What the physical button does | With OpenMemo logging, press the button with the glasses on your head, without taking them off. If only `0x3C` arrives, the button toggles recording; `0x2D` comes from the wear sensor. |
 | 3 | `0x2D` Bytes layout | Log `0x2D` while slowly putting the glasses on and taking them off; see which uint16 values track proximity. Not needed for recording. |
 | 4 | Record channel UUID `00002024` | Open RFCOMM to `00002024-0000-1000-8000-00805F9B34FB` (official app closed) and hex-dump RX while `0x3C`=1. Expect packets starting `52 91`. If nothing arrives, try `00007033`. |

@@ -2,6 +2,8 @@ package com.openmemo.glasses.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
+import com.openmemo.glasses.protocol.DashboardLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +29,11 @@ enum class GlassesShortcut(val id: Int, val label: String) {
 
     companion object {
         fun byId(id: Int) = entries.firstOrNull { it.id == id }
+        fun slotLabel(id: Int) = byId(id)?.label ?: when (id) {
+            2 -> "Teleprompter"
+            3 -> "Translate"
+            else -> "Glasses action $id"
+        }
     }
 }
 
@@ -101,8 +108,8 @@ data class AppSettings(
     val mediaDynamicDashboard: Boolean = true,
     val morningMemoEnabled: Boolean = false,
 
-    // Glasses shortcuts panel [left, middle, right] and temple long-press
-    val shortcutsPanel: List<GlassesShortcut> = listOf(GlassesShortcut.ASK_AI, GlassesShortcut.RECORD_MEETING, GlassesShortcut.PLAY_PAUSE),
+    // Draft only. The glasses do not report the active card and order in device status.
+    val dashboardDraft: DashboardLayout = DashboardLayout(),
     val longPressAction: LongPressAction = LongPressAction.ASK_AI,
 
     // Calendar Sync (Android CalendarContract -> Glasses 0x02/0x08)
@@ -212,8 +219,10 @@ class SettingsStore(context: Context) {
     private val _scripts = MutableStateFlow(loadScripts())
     val scripts: StateFlow<List<TeleprompterScript>> = _scripts.asStateFlow()
 
+    @Synchronized
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_settings.value)
+        if (next == _settings.value) return
         _settings.value = next
         saveSettings(next)
     }
@@ -257,9 +266,10 @@ class SettingsStore(context: Context) {
             dashboardTimeStyle = prefs.getInt("dash_time_style", d.dashboardTimeStyle),
             mediaDynamicDashboard = prefs.getBoolean("media_dyn_dash", d.mediaDynamicDashboard),
             morningMemoEnabled = prefs.getBoolean("morning_memo", d.morningMemoEnabled),
-            shortcutsPanel = prefs.getString("shortcuts_panel_v1", null)?.let { raw ->
-                raw.split(",").mapNotNull { it.toIntOrNull()?.let(GlassesShortcut::byId) }.takeIf { it.size == 3 }
-            } ?: d.shortcutsPanel,
+            dashboardDraft = prefs.getString("dashboard_draft_v1", null)?.let { raw ->
+                runCatching { DashboardLayout.fromJson(raw) }
+                    .onFailure { Log.w("OpenMemoSettings", "Discarding invalid dashboard draft", it) }.getOrNull()
+            } ?: d.dashboardDraft,
             longPressAction = runCatching {
                 LongPressAction.valueOf(prefs.getString("long_press_action", d.longPressAction.name) ?: d.longPressAction.name)
             }.getOrDefault(d.longPressAction),
@@ -341,7 +351,7 @@ class SettingsStore(context: Context) {
             putInt("dash_time_style", s.dashboardTimeStyle)
             putBoolean("media_dyn_dash", s.mediaDynamicDashboard)
             putBoolean("morning_memo", s.morningMemoEnabled)
-            putString("shortcuts_panel_v1", s.shortcutsPanel.joinToString(",") { it.id.toString() })
+            putString("dashboard_draft_v1", s.dashboardDraft.toJson())
             putString("long_press_action", s.longPressAction.name)
             putBoolean("cal_sync_enabled", s.calendarSyncEnabled)
             putInt("cal_lookahead_hrs", s.calendarLookaheadHours)

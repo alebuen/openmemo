@@ -328,7 +328,8 @@ Settings → Glasses:
   time. Turn on **Allow a second device for audio**, tap **Start pairing** (the glasses become visible for about a
   minute), then connect to *MemoMind One* from the other device's Bluetooth settings: it uses the glasses' speakers and mic, the phone keeps the display. The list shows the devices the
   glasses remember, with **Forget**.
-- **Shortcuts panel:** which 3 actions it offers (Ask AI, Record meeting, media, volume, brightness).
+- **Shortcuts panel:** reads the three slots from the glasses on connect. Change one slot, and OpenMemo reads the IDs back without replacing the other two. Reconnecting does not overwrite the menu.
+- **Wake dashboard:** choose which built-in card opens when you raise your head, and show, hide or reorder up to four cards. You can put News first and still open on Calendar. Edit the phone draft, connect, then tap **Apply to glasses** to replace the native card list. An acknowledgement confirms receipt; the glasses do not report the dashboard order back.
 - **Temple button:** what the long-press does (talk to the AI and voice commands, meeting recording, or next page).
 - **Display:** brightness, auto brightness, image height and distance (live preview on the lens) and
   screen-on time.

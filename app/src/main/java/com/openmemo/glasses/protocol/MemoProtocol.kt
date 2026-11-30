@@ -29,9 +29,9 @@ object MemoProtocol {
     /** Main-channel probe sent immediately on SPP connect (0x01 / 0x01). */
     fun mainChannelProbe() = DataPackage(SVC_SYSTEM, 0x01, emptyList())
 
-    /** Request device info / battery / firmware version (0x01 / 0x02 or 0x01 / 0x28). */
+    /** Device info (model and firmware). Device status is a separate STRING-wrapped JSON reply. */
     fun queryDeviceInfo() = DataPackage(SVC_SYSTEM, 0x02, emptyList())
-    fun queryDeviceStatus() = DataPackage(SVC_SYSTEM, 0x28, emptyList())
+    fun queryDeviceStatus() = DataPackage(SVC_SYSTEM, 0x06, emptyList())
 
     /** Keepalive heartbeat (0x01 / 0x7B). */
     fun heartbeat() = DataPackage(SVC_SYSTEM, 0x7B, emptyList())
@@ -186,9 +186,11 @@ object MemoProtocol {
         SVC_DASHBOARD, 0x01, listOf(TlvField.int8(style.coerceIn(1, 3)))
     )
 
-    /** Sync clock / dashboard layout (0x02 / 0x02). */
-    fun syncDashboardTimestamp(epochSeconds: Int) = DataPackage(
-        SVC_DASHBOARD, 0x02, listOf(TlvField(TlvType.TIMESTAMP.code, TlvField.int32(epochSeconds).value))
+    /** Select a built-in Home card independently of its place in the visible order (stock 1.0.4.83). */
+    fun setDashboardCards(layout: DashboardLayout) = DataPackage(
+        SVC_DASHBOARD, 0x07, listOf(
+            TlvField.int8(layout.selected.id), TlvField.json("[]"), TlvField.json(JSONArray(layout.order.map { it.id }).toString())
+        )
     )
 
     /** Display custom todo / wake menu items on glasses (0x02 / 0x0E: INT8(1) + JSON {"data":[...]}). */

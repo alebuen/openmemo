@@ -65,6 +65,7 @@ import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.ai.AiLinkState
 import com.openmemo.glasses.bluetooth.ConnectionState
 import com.openmemo.glasses.data.AppTab
+import com.openmemo.glasses.data.GlassesShortcut
 import com.openmemo.glasses.data.LongPressAction
 import com.openmemo.glasses.service.RecordingKind
 import kotlinx.coroutines.delay
@@ -230,6 +231,7 @@ private fun ActiveRecordingCard(app: OpenMemoApp, modifier: Modifier, onClick: (
 @Composable
 private fun HandsFreeCard(app: OpenMemoApp) {
     val settings by app.settingsStore.settings.collectAsState()
+    val link by app.transport.status.collectAsState()
     GroupCard {
         Text("On your glasses", color = TextPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
         val longPress = when (settings.longPressAction) {
@@ -238,7 +240,7 @@ private fun HandsFreeCard(app: OpenMemoApp) {
         }
         Text("• Long-press the temple: $longPress", color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         Text(
-            "• Shortcuts panel: " + settings.shortcutsPanel.joinToString(" · ") { it.label },
+            "• Shortcuts panel: " + (link.shortcutSlots?.joinToString(" · ") { GlassesShortcut.slotLabel(it) } ?: "not read from glasses"),
             color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
         )
     }

@@ -191,8 +191,7 @@ class GlassesForegroundService : Service() {
         scope.launch {
             app.transport.status.collect { st ->
                 if (st.state == ConnectionState.CONNECTED && lastConnState != ConnectionState.CONNECTED) {
-                    val panel = app.settingsStore.settings.value.shortcutsPanel
-                    app.transport.sendNoWait(MemoProtocol.setShortcutsPanel(panel[0].id, panel[1].id, panel[2].id))
+                    // Do not replay phone settings here: the glasses own the Quick Menu and Home layout.
                     if (app.settingsStore.settings.value.calendarSyncEnabled) {
                         scope.launch { app.calendarSync.syncToGlasses() }
                     }
