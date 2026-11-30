@@ -172,6 +172,27 @@ class CommandExamplesTest {
             org.junit.Assert.assertEquals(it, com.openmemo.glasses.ai.VoiceCommands.match(it.canonical))
         }
     }
+
+    @org.junit.Test
+    fun modelDecidesBetweenCommandAndAi() {
+        val vc = com.openmemo.glasses.ai.VoiceCommands
+        val next = com.openmemo.glasses.ai.VoiceCommand.NEXT_SONG
+        val asked = mutableListOf<String>()
+        val model = { text: String -> asked.add(text); if (text.startsWith("I don't like")) next else null }
+
+        // A bare command phrase runs without the model, in both languages.
+        org.junit.Assert.assertEquals(next, vc.decide("Next!", model))
+        org.junit.Assert.assertEquals(next, vc.decide("נקסט נקסט", model))
+        org.junit.Assert.assertTrue(asked.isEmpty())
+
+        org.junit.Assert.assertEquals(next, vc.decide("I don't like this song", model))
+        // The model's "not a command" is final, although the phrases would have matched "stop recording".
+        val question = "why did it stop recording"
+        org.junit.Assert.assertNotNull(vc.match(question))
+        org.junit.Assert.assertNull(vc.decide(question, model))
+        // Without a model the phrases decide.
+        org.junit.Assert.assertNotNull(vc.decide(question, null))
+    }
 }
 
 class TranscriptionTests {
