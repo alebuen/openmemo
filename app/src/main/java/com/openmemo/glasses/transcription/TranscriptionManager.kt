@@ -121,6 +121,20 @@ class TranscriptionManager(
         }.onFailure { e ->
             Log.w(TAG, "$id ${file.name} transcription failed: ${e.message}")
             setStatus(id, "Transcription failed: ${e.message}")
+            if (e is java.io.IOException) retryLater()
+        }
+    }
+
+    @Volatile private var retryScheduled = false
+
+    /** Network or server trouble (no connection, HTTP errors): try the waiting parts again in a minute. */
+    private fun retryLater() {
+        if (retryScheduled) return
+        retryScheduled = true
+        scope.launch {
+            kotlinx.coroutines.delay(RETRY_MS)
+            retryScheduled = false
+            resumePending()
         }
     }
 
@@ -205,5 +219,6 @@ class TranscriptionManager(
     private companion object {
         const val TAG = "OpenMemoTranscribe"
         const val DEFAULT_THREADS = 4
+        const val RETRY_MS = 60_000L
     }
 }

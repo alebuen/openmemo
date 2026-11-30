@@ -636,13 +636,25 @@ private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Un
     }
 }
 
-/** API key for a cloud speech provider; shared with Settings → AI service → Speech to text. */
+/**
+ * API key for a cloud speech provider (shared with Settings → AI service → Speech to text), with a live
+ * check that the provider accepts it. Saving a working key retries the parts that waited for it.
+ */
 @Composable
 private fun CloudKeyField(app: OpenMemoApp, provider: SpeechProvider) {
     var key by remember(provider) { mutableStateOf("") }
     var savedTick by remember { mutableStateOf(0) }
     val hasKey = remember(provider, savedTick) { app.secretStore.speechApiKey(provider).isNotEmpty() }
-    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // null = not checked yet, "" = works, else the reason it doesn't
+    var check by remember(provider, savedTick) { mutableStateOf<String?>(null) }
+    LaunchedEffect(provider, savedTick) {
+        if (!hasKey) return@LaunchedEffect
+        check = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.openmemo.glasses.ai.CloudSpeechToText.checkKey(provider, app.secretStore.speechApiKey(provider))
+        }.orEmpty()
+        if (check == "") app.transcriptions.resumePending()
+    }
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = key, onValueChange = { key = it }, singleLine = true,
             label = { Text(if (hasKey) "${provider.label} API key (saved, type to replace)" else "${provider.label} API key") },
@@ -656,6 +668,13 @@ private fun CloudKeyField(app: OpenMemoApp, provider: SpeechProvider) {
             savedTick++
         }) { Text("Save") }
     }
+    val (text, color) = when {
+        !hasKey -> "No key saved yet" to TextMuted
+        check == null -> "Checking the key…" to TextMuted
+        check == "" -> "Key works ✓" to HudGreen
+        else -> check!! to DangerRed
+    }
+    Text(text, color = color, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
 }
 
 @Composable

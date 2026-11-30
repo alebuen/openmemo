@@ -43,6 +43,29 @@ object CloudSpeechToText {
         return request.post(form.build()).build()
     }
 
+    /**
+     * Blocking check that [apiKey] is accepted by [provider] (a cheap authenticated GET).
+     * Returns null when it works, else a short reason to show next to the key.
+     */
+    fun checkKey(provider: SpeechProvider, apiKey: String): String? {
+        val request = when (provider) {
+            SpeechProvider.OPENAI -> Request.Builder().url("https://api.openai.com/v1/models").header("Authorization", "Bearer " + apiKey)
+            SpeechProvider.ELEVENLABS -> Request.Builder().url("https://api.elevenlabs.io/v1/user").header("xi-api-key", apiKey)
+            else -> return null
+        }.get().build()
+        return try {
+            http.newCall(request).execute().use { res ->
+                when {
+                    res.isSuccessful -> null
+                    res.code == 401 || res.code == 403 -> "Key rejected by ${provider.label}"
+                    else -> "${provider.label} answered HTTP ${res.code}"
+                }
+            }
+        } catch (e: IOException) {
+            "Couldn't reach ${provider.label}: ${e.message}"
+        }
+    }
+
     /** Accepts a base address (https://host:8448) or the full endpoint. */
     fun transcriptionsUrl(customUrl: String): String {
         val base = customUrl.trim().trimEnd('/')
