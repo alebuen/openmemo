@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,17 +22,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmemo.glasses.data.GlassesShortcut
-import com.openmemo.glasses.service.RingKey
 import com.openmemo.glasses.service.RingRemoteService
 import com.openmemo.glasses.service.RingRemoteStore
 
-/** Settings → Ring remote: pick the ring and what each of its buttons does on a single and a double press. */
+/** Settings → Ring remote: pick the ring, press its buttons so their keys show up, and choose what each key does. */
 @Composable
 fun RingRemoteSettings() {
     val context = LocalContext.current
     val store = remember { RingRemoteStore(context) }
     var device by remember { mutableStateOf(store.deviceName) }
-    var tick by remember { mutableIntStateOf(0) } // a mapping changed: re-read the store
+    var tick by remember { mutableIntStateOf(0) } // a key was learned or mapped: re-read the store
+    DisposableEffect(store) {
+        val listener = store.listen { tick++ }
+        onDispose { store.unlisten(listener) }
+    }
     // Connected remotes: external devices that have the media keys a ring sends.
     val remotes = remember(tick) {
         InputDevice.getDeviceIds().toList().mapNotNull { id -> InputDevice.getDevice(id) }
@@ -68,26 +74,37 @@ fun RingRemoteSettings() {
     }
     if (device.isEmpty()) return
     val actions = listOf(RingRemoteStore.KEEP) + GlassesShortcut.entries.map { it.id }
-    SectionLabel("Buttons")
+    val keys = remember(tick) { store.seenKeys() }
+    SectionLabel("Presses")
     GroupCard {
-        RingKey.entries.forEachIndexed { i, key ->
+        if (keys.isEmpty()) {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                Text("No presses seen yet", color = TextPrimary, fontSize = 14.sp)
+                Text("Press each button on the ring: short, double and triple. Every press that sends a key appears here.",
+                    color = TextMuted, fontSize = 12.sp)
+            }
+        }
+        keys.forEachIndexed { i, code ->
             if (i > 0) RowDivider()
-            ChoiceRow(key.label, actions, remember(tick) { store.action(key) },
-                label = { id -> if (id == RingRemoteStore.KEEP) keepLabel(key) else GlassesShortcut.byId(id)!!.label }) { v ->
-                store.setAction(key, v); tick++
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    ChoiceRow(keyLabel(code), actions, remember(tick, code) { store.action(code) },
+                        label = { id -> if (id == RingRemoteStore.KEEP) "Keep (Android's own)" else GlassesShortcut.byId(id)!!.label }) { v ->
+                        store.setAction(code, v)
+                    }
+                }
+                TextButton(onClick = { store.forget(code) }) { Text("Remove") }
             }
         }
     }
     Text(
-        "A scroll ring's other presses (direction buttons short and long, the main button's double press) are " +
-            "screen taps and swipes that an app can't take over. Holding the main button switches the ring off.",
+        "New presses are added while this ring is connected and the service is on. A press that doesn't appear " +
+            "sends a screen tap or swipe instead of a key (on a scroll ring: a short press on a direction button, " +
+            "a double press on the main button); Android doesn't let an app take those.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
     )
 }
 
-/** What the press does when left to Android. */
-private fun keepLabel(key: RingKey) = when (key) {
-    RingKey.MAIN -> "Keep (volume key)"
-    RingKey.NEXT -> "Keep (next track)"
-    RingKey.PREVIOUS -> "Keep (previous track)"
-}
+/** "KEYCODE_MEDIA_NEXT" -> "Media next key". */
+private fun keyLabel(code: Int) =
+    KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() } + " key"
