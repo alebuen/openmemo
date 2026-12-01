@@ -51,6 +51,20 @@ class AboutMe(context: Context) {
         delete(id)
     }
 
+    /** The user's own wording for a suggestion: kept as theirs; the AI's wording is never suggested again. */
+    @Synchronized
+    fun correct(id: String, category: Category, text: String) {
+        _facts.value.first { it.id == id }.let { rejected += it.text.lowercase() }
+        change { list -> list.map { if (it.id == id) Fact(id, category, text.trim()) else it } }
+    }
+
+    /** What the user wrote about a person (a People fact "Name: ..."), or null. */
+    fun personNote(name: String): Fact? =
+        _facts.value.firstOrNull { !it.suggested && it.category == Category.PEOPLE && it.text.startsWith("$name:") }
+
+    /** Suggestions still waiting and the rejected ones, for the AI: it must not suggest these again. */
+    fun alreadySuggested(): String = (_facts.value.filter { it.suggested }.map { it.text } + rejected).joinToString("\n")
+
     /** Facts the AI learned from a day; new ones wait for the user to accept them. */
     @Synchronized
     fun suggest(found: List<Pair<String, String>>) {

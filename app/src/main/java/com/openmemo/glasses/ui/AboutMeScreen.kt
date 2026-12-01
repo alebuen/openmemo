@@ -71,6 +71,7 @@ fun AboutMeSettings(app: OpenMemoApp) {
 fun FactSuggestions(app: OpenMemoApp) {
     val facts by app.aboutMe.facts.collectAsState()
     val suggested = facts.filter { it.suggested }
+    var replying by remember { mutableStateOf<AboutMe.Fact?>(null) }
     if (suggested.isEmpty()) return
     SectionLabel("Learned about you · is it right?")
     GroupCard {
@@ -81,25 +82,48 @@ fun FactSuggestions(app: OpenMemoApp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.category.label, color = TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { app.aboutMe.reject(f.id) }) { Text("Not true", color = TextMuted) }
+                    TextButton(onClick = { replying = f }) { Text("Reply") }
                     TextButton(onClick = { app.aboutMe.accept(f.id) }) { Text("Keep") }
                 }
             }
         }
     }
+    replying?.let { f -> FactEditor(f, title = "In your words", onDismiss = { replying = null }) { saved ->
+        app.aboutMe.correct(f.id, saved.category, saved.text)
+        replying = null
+    } }
+}
+
+/** What the user wants the AI to know about [name]: kept as a People fact "Name: ...". */
+@Composable
+fun PersonNoteEditor(app: OpenMemoApp, name: String, onDismiss: () -> Unit) {
+    val note = app.aboutMe.personNote(name)
+    FactEditor(AboutMe.Fact(note?.id.orEmpty(), AboutMe.Category.PEOPLE, note?.text?.removePrefix("$name:")?.trim().orEmpty()),
+        title = "About $name", hint = "Who they are, how you know them", onDismiss = onDismiss) { saved ->
+        val fact = saved.copy(text = "$name: ${saved.text}")
+        if (note == null) app.aboutMe.add(fact.category, fact.text) else app.aboutMe.update(fact)
+        onDismiss()
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FactEditor(fact: AboutMe.Fact, onDismiss: () -> Unit, onSave: (AboutMe.Fact) -> Unit) {
+private fun FactEditor(
+    fact: AboutMe.Fact,
+    title: String = if (fact.id.isEmpty()) "Add about you" else "Edit",
+    hint: String = "e.g. I work at Contigos with Ido Cohen",
+    onDismiss: () -> Unit,
+    onSave: (AboutMe.Fact) -> Unit
+) {
     var text by remember { mutableStateOf(fact.text) }
     var category by remember { mutableStateOf(fact.category) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (fact.id.isEmpty()) "Add about you" else "Edit") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(text, { text = it }, minLines = 2, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("e.g. I work at Contigos with Ido Cohen") })
+                    label = { Text(hint) })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AboutMe.Category.entries.forEach { c ->
                         FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })

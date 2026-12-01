@@ -104,7 +104,7 @@ class DayDigests(
         val answers = flow.value.answers.joinToString("\n") { (q, a) ->
             "Q: $q\nA: " + if (a == SKIPPED) "(skipped by the user; don't ask it again)" else a
         }
-        val result = runCatching { DayAssistant.digest(key, meta.title, notes, timeline.contextText(dayStartMs), answers) }
+        val result = runCatching { DayAssistant.digest(key, meta.title, notes, timeline.contextText(dayStartMs), answers, aboutMe.alreadySuggested()) }
         lastRefresh[id] = System.currentTimeMillis()
         flow.value = result.fold(
             { Log.i(TAG, "$id: digest with ${it.tasks.size} tasks, ${it.people.size} people, ${it.questions.size} questions"); aboutMe.suggest(it.facts); flow.value.copy(digest = it, updating = false) },

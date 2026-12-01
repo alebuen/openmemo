@@ -81,7 +81,9 @@ object DayAssistant {
             "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
             "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}]}. " +
             "facts: lasting facts about the user's life learned from this day and the answers that are not already in what you " +
-            "know about them (e.g. \"Ido Cohen is my business partner\", \"I work at Contigos\"), at most 5, written in first person. summary: the story of the day " +
+            "know about them (e.g. \"Ido Cohen is my business partner\", \"I work at Contigos\"), at most 3, written in first person. " +
+            "Never return a fact that says the same as one you know or one already suggested or rejected, even in other " +
+            "words or with more detail; with nothing new, return no facts. summary: the story of the day " +
             "in time order, a few short paragraphs, connecting related things; leave out what the user marked not important. " +
             "tasks: what the user was asked to do, promised or decided to do (who = who asked or is involved). people: who " +
             "the user met or talked with and what about. questions: at most 5 short questions whose answers would fill real " +
@@ -103,9 +105,10 @@ object DayAssistant {
     }
 
     /** Blocking. Builds the digest from the day's notes, timeline and the user's answers ("Q: … A: …" lines). */
-    fun digest(apiKey: String, title: String, notes: String, timeline: String, answers: String): Digest {
+    fun digest(apiKey: String, title: String, notes: String, timeline: String, answers: String, suggestedFacts: String): Digest {
         val content = "Day: $title\n\nTimeline:\n$timeline\n\nUser's answers to earlier questions:\n" +
-            answers.ifBlank { "(none)" } + "\n\nNotes:\n$notes"
+            answers.ifBlank { "(none)" } + "\n\nFacts already suggested to the user or rejected by them:\n" +
+            suggestedFacts.ifBlank { "(none)" } + "\n\nNotes:\n$notes"
         val o = JSONObject(chat(apiKey, DIGEST_INSTRUCTIONS, content, json = true))
         fun arr(name: String) = o.optJSONArray(name) ?: JSONArray()
         return Digest(

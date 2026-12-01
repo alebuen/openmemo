@@ -327,16 +327,22 @@ private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
     }
     if (d.people.isNotEmpty()) {
         SectionLabel("People I met")
+        val facts by app.aboutMe.facts.collectAsState() // a person's note changed: redraw
+        var notingPerson by remember { mutableStateOf<String?>(null) }
         GroupCard {
             d.people.forEachIndexed { i, p ->
                 if (i > 0) RowDivider()
-                Column(Modifier.padding(vertical = 8.dp)) {
+                val note = remember(facts, p.name) { app.aboutMe.personNote(p.name) }
+                Column(Modifier.fillMaxWidth().clickable { notingPerson = p.name }.padding(vertical = 8.dp)) {
                     Text(p.name, color = Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (p.about.isNotBlank()) Text(p.about, color = TextPrimary, fontSize = 13.sp,
+                        style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+                    Text(note?.text?.removePrefix("${p.name}:")?.trim() ?: "Tap to tell the AI who this is", color = TextMuted, fontSize = 12.sp,
                         style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
                 }
             }
         }
+        notingPerson?.let { name -> PersonNoteEditor(app, name) { notingPerson = null } }
     }
 }
 
