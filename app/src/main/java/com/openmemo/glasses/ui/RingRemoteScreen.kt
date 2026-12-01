@@ -38,7 +38,7 @@ fun RingRemoteSettings() {
     }
     Text(
         "Use a Bluetooth ring or remote to control music and OpenMemo, with the phone locked or in your pocket. " +
-            "\"Keep\" leaves a button to its own job (volume, next, previous).",
+            "\"Keep\" leaves a press to its own job.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
     )
     GroupCard {
@@ -68,22 +68,26 @@ fun RingRemoteSettings() {
     }
     if (device.isEmpty()) return
     val actions = listOf(RingRemoteStore.KEEP) + GlassesShortcut.entries.map { it.id }
-    val label = { id: Int -> if (id == RingRemoteStore.KEEP) "Keep" else GlassesShortcut.byId(id)!!.label }
-    RingKey.entries.forEach { key ->
-        SectionLabel(key.label)
-        GroupCard {
-            ChoiceRow("Press", actions, remember(tick) { store.action(key, false) }, label = label) { v ->
-                store.setAction(key, false, v); tick++
-            }
-            RowDivider()
-            ChoiceRow("Double press", actions, remember(tick) { store.action(key, true) }, label = label) { v ->
-                store.setAction(key, true, v); tick++
+    SectionLabel("Buttons")
+    GroupCard {
+        RingKey.entries.forEachIndexed { i, key ->
+            if (i > 0) RowDivider()
+            ChoiceRow(key.label, actions, remember(tick) { store.action(key) },
+                label = { id -> if (id == RingRemoteStore.KEEP) keepLabel(key) else GlassesShortcut.byId(id)!!.label }) { v ->
+                store.setAction(key, v); tick++
             }
         }
     }
     Text(
-        "With a double press set, a single press acts about half a second later. The ring also sends its own screen " +
-            "taps and swipes, which can't be changed here.",
+        "A scroll ring's other presses (direction buttons short and long, the main button's double press) are " +
+            "screen taps and swipes that an app can't take over. Holding the main button switches the ring off.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
     )
+}
+
+/** What the press does when left to Android. */
+private fun keepLabel(key: RingKey) = when (key) {
+    RingKey.MAIN -> "Keep (volume key)"
+    RingKey.NEXT -> "Keep (next track)"
+    RingKey.PREVIOUS -> "Keep (previous track)"
 }
