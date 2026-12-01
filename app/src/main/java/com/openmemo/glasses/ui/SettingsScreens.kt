@@ -71,6 +71,7 @@ enum class SettingsPage(val title: String) {
     HOME("Settings"),
     ABOUT_ME("About me"),
     STORAGE("Storage"),
+    RING_REMOTE("Ring remote"),
     GLASSES("Glasses"),
     AI_SERVICE("AI service"),
     RECORDINGS("Recordings"),
@@ -97,6 +98,7 @@ fun SettingsPageScreen(app: OpenMemoApp, page: SettingsPage, onOpen: (SettingsPa
                 SettingsPage.HOME -> SettingsHome(onOpen)
                 SettingsPage.ABOUT_ME -> AboutMeSettings(app)
                 SettingsPage.STORAGE -> StorageSettings(app)
+                SettingsPage.RING_REMOTE -> RingRemoteSettings()
                 SettingsPage.GLASSES -> GlassesSettings(app)
                 SettingsPage.AI_SERVICE -> AiServiceSettings(app)
                 SettingsPage.RECORDINGS -> RecordingSettings(app, onOpen)
@@ -118,6 +120,8 @@ private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
         NavRow("About me", "Who you are, work, family, people, places", Icons.Default.Person) { onOpen(SettingsPage.ABOUT_ME) }
         RowDivider()
         NavRow("Storage", "Google Drive backup", Icons.Default.Cloud) { onOpen(SettingsPage.STORAGE) }
+        RowDivider()
+        NavRow("Ring remote", "Map a Bluetooth ring's buttons", Icons.Default.Build) { onOpen(SettingsPage.RING_REMOTE) }
         RowDivider()
         NavRow("AI service", "Server address, key, voice", Icons.Default.AutoAwesome) { onOpen(SettingsPage.AI_SERVICE) }
         RowDivider()

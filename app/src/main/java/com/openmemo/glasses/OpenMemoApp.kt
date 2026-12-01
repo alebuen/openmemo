@@ -47,6 +47,8 @@ class OpenMemoApp : Application() {
     lateinit var dayNotes: com.openmemo.glasses.ai.DayNotes
     lateinit var dayTimeline: com.openmemo.glasses.service.DayTimeline
     lateinit var dayDigests: com.openmemo.glasses.ai.DayDigests
+    /** Runs a [com.openmemo.glasses.data.GlassesShortcut] by id (set by the foreground service; the ring remote uses it). */
+    @Volatile var runShortcut: ((Int) -> Unit)? = null
     lateinit var aboutMe: com.openmemo.glasses.ai.AboutMe
     lateinit var memoryAgent: com.openmemo.glasses.ai.MemoryAgent
     lateinit var driveSync: com.openmemo.glasses.storage.DriveSync

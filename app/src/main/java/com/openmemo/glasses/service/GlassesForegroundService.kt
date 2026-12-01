@@ -161,6 +161,7 @@ class GlassesForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        (application as OpenMemoApp).runShortcut = { id -> handleShortcut(application as OpenMemoApp, id) }
         startForegroundWithTypes("Standby — tap to connect")
         ContextCompat.registerReceiver(
             this,
