@@ -98,7 +98,10 @@ class OpenMemoApp : Application() {
         dayNotes.onNotesChanged = dayDigests::onNotesChanged
         transcriptions.onBlockAdded = dayNotes::onBlock
         callMemory = com.openmemo.glasses.ai.CallMemory(dataRoot, settingsStore, secretStore, recordings)
-        com.openmemo.glasses.service.AppCalls.ongoing = { callMemory.callInProgress() }
+        com.openmemo.glasses.service.AppCalls.ongoing = {
+            // A voice turn also puts the phone in call audio mode: that is not a call.
+            callMemory.callInProgress() && voiceAi.state.value.phase != com.openmemo.glasses.ai.VoiceAiPhase.LISTENING
+        }
         transcriptions.onRecordingTranscribed = { meta, transcript ->
             if (meta.kind == com.openmemo.glasses.service.RecordingKind.CALL) callMemory.onCallTranscribed(meta, transcript)
         }

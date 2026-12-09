@@ -100,6 +100,9 @@ sealed class GlassesEvent {
  * runs the 0x01/0x01 main-channel probe, handles ACK-tracked TLV frames,
  * automatic Hebrew glyph upload (0x01/0x11), and heartbeat keepalive.
  */
+/** Id of OpenMemo's own status banners (Listening…, Conversation ended) on the glasses. */
+const val STATUS_NOTIFICATION_ID = 77_700_001
+
 class GlassesTransport(
     private val context: Context,
     private val settingsStore: SettingsStore
@@ -510,7 +513,7 @@ class GlassesTransport(
         if (useNotificationChannel) {
             sendAckTracked(
                 MemoProtocol.sendNotification(
-                    id = (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
+                    id = STATUS_NOTIFICATION_ID, // same id every time: one entry in the glasses' list, replaced by the next status
                     appName = shapedTitle,
                     title = "", // the glasses print "appName title" as the header: show the name once
                     content = shapedText,

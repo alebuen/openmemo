@@ -16,6 +16,8 @@ import kotlin.math.sqrt
  */
 object GlassesMicRecorder {
     const val SAMPLE_RATE = 16_000
+    /** Below this for a whole clip, nobody spoke. */
+    const val QUIET_RMS = 250.0
 
     /** Blocking; returns 16 kHz mono PCM16, or an empty array when nothing could be recorded. */
     @SuppressLint("MissingPermission") // RECORD_AUDIO is granted before any voice turn starts
@@ -42,7 +44,8 @@ object GlassesMicRecorder {
             rec.stop()
             rec.release()
         }
-        return out.toByteArray()
+        // Only a clip that is silent throughout is dropped; quiet speech still goes to the speech service.
+        return if (detector.heardSpeech || detector.loudest >= QUIET_RMS) out.toByteArray() else ByteArray(0)
     }
 
     /** Wraps PCM16 mono in a WAV header. */
@@ -82,12 +85,17 @@ class EndOfSpeechDetector(
     private val frameMs: Int = 20
 ) {
     private var elapsed = 0
-    private var heardSpeech = false
+    var heardSpeech = false
+        private set
+    /** The loudest frame so far. */
+    var loudest = 0.0
+        private set
     private var quietFor = 0
 
     /** Returns true when recording should stop. */
     fun onFrame(rms: Double): Boolean {
         elapsed += frameMs
+        if (rms > loudest) loudest = rms
         if (rms >= speechRms) {
             heardSpeech = true
             quietFor = 0

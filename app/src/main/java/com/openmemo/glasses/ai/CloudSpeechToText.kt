@@ -17,6 +17,9 @@ object CloudSpeechToText {
         .readTimeout(180, TimeUnit.SECONDS) // a 10-minute recording part can take a while
         .build()
 
+    /** For a spoken question: an answer that takes longer than this is useless on the glasses. */
+    private val liveHttp = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+
     /** Builds the HTTP request; [language] is a tag like "en-US" or "auto". */
     fun buildRequest(
         provider: SpeechProvider, customUrl: String, apiKey: String, language: String, audio: ByteArray,
@@ -107,9 +110,10 @@ object CloudSpeechToText {
     /** Blocking call; run off the main thread. Returns the recognized text. */
     fun transcribe(
         provider: SpeechProvider, customUrl: String, apiKey: String, language: String, audio: ByteArray,
-        fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe"
+        fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe",
+        live: Boolean = false
     ): String {
-        http.newCall(buildRequest(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel)).execute().use { res ->
+        (if (live) liveHttp else http).newCall(buildRequest(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel)).execute().use { res ->
             val body = res.body?.string().orEmpty()
             if (!res.isSuccessful) {
                 val reason = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrNull()

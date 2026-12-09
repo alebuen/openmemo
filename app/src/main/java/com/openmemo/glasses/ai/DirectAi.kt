@@ -27,6 +27,7 @@ class DirectAi(
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS) // a question that takes longer is not worth waiting for on the glasses
         .build()
 
     /** The last few turns, so "and tomorrow?" makes sense. Forgotten after [FORGET_AFTER_MS] of silence. */
@@ -39,15 +40,17 @@ class DirectAi(
     fun isReady(): Boolean = brain() != AiBrain.SERVICE && secretStore.llmApiKey(brain()).isNotEmpty()
 
     /** Asks the chosen provider and returns its answer. Blocking; call it off the main thread. */
-    @Synchronized
     fun ask(question: String, extraContext: String): String {
         val s = settingsStore.settings.value
         val brain = s.aiBrain
         val key = secretStore.llmApiKey(brain)
         if (key.isEmpty()) throw IOException("No API key. Open Settings → AI service.")
         val now = System.currentTimeMillis()
-        if (now - lastTurnAtMs > FORGET_AFTER_MS) history.clear()
-        val turns = history.toList() + ChatTurn(true, question)
+        // Only the history is guarded: a slow request must not make the next question wait behind it.
+        val turns = synchronized(history) {
+            if (now - lastTurnAtMs > FORGET_AFTER_MS) history.clear()
+            history.toList() + ChatTurn(true, question)
+        }
         val system = systemPrompt(s.aiLanguage, extraContext)
         val answer = when (brain) {
             AiBrain.CLAUDE -> claude(key, s.claudeModel.trim(), system, turns)
@@ -55,10 +58,12 @@ class DirectAi(
             AiBrain.SERVICE -> throw IOException("The AI service answers this, not the in-app AI")
         }.trim()
         if (answer.isEmpty()) throw IOException("The AI returned an empty answer")
-        history.addLast(ChatTurn(true, question))
-        history.addLast(ChatTurn(false, answer))
-        while (history.size > MAX_TURNS) history.removeFirst()
-        lastTurnAtMs = now
+        synchronized(history) {
+            history.addLast(ChatTurn(true, question))
+            history.addLast(ChatTurn(false, answer))
+            while (history.size > MAX_TURNS) history.removeFirst()
+            lastTurnAtMs = now
+        }
         return answer
     }
 

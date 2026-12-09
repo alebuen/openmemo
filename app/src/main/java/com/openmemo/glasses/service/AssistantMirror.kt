@@ -22,12 +22,15 @@ data class ScreenText(
  */
 object AssistantMirror {
     val PACKAGES = setOf("com.google.android.googlequicksearchbox", "com.google.android.apps.bard")
-    const val SESSION_MS = 120_000L
+    const val SESSION_MS = 45_000L
+    /** However busy the screen stays, a session never outlives this. */
+    const val SESSION_MAX_MS = 300_000L
     const val MIC_TAP_MS = 8_000L
-    const val MAX_LENS_CHARS = 240
+    const val MAX_LENS_CHARS = 150 // what one screen of the glasses holds
 
     @Volatile private var sessionUntilMs = 0L
     @Volatile private var micTapUntilMs = 0L
+    @Volatile private var sessionHardEndMs = 0L
 
     /** Text for the lens (already shortened). Set by the app. */
     @Volatile var onScreen: ((String) -> Unit)? = null
@@ -37,6 +40,7 @@ object AssistantMirror {
     /** Called when OpenMemo opens the assistant. */
     fun begin(nowMs: Long = System.currentTimeMillis()) {
         sessionUntilMs = nowMs + SESSION_MS
+        sessionHardEndMs = nowMs + SESSION_MAX_MS
         micTapUntilMs = nowMs + MIC_TAP_MS
     }
 
@@ -49,14 +53,18 @@ object AssistantMirror {
     fun micTapWanted(nowMs: Long = System.currentTimeMillis()): Boolean = nowMs < micTapUntilMs
     fun micTapped() { micTapUntilMs = 0L }
     /** The screen changed: the session lives on while the assistant keeps talking. */
-    fun touch(nowMs: Long = System.currentTimeMillis()) { if (sessionActive(nowMs)) sessionUntilMs = nowMs + SESSION_MS }
+    fun touch(nowMs: Long = System.currentTimeMillis()) {
+        if (sessionActive(nowMs)) sessionUntilMs = minOf(nowMs + SESSION_MS, sessionHardEndMs)
+    }
 
     /** Whether a button with this label (or view id) is the one that starts voice input. */
     fun isMicLabel(label: String, viewId: String = ""): Boolean {
         val l = label.lowercase().trim()
         val id = viewId.substringAfterLast('/').lowercase()
-        if (NOT_MIC.any { l.contains(it) || id.contains(it) }) return false
-        return MIC_WORDS.any { l.contains(it) } || l == "mic" || id.contains("mic") || id.contains("voice_input")
+        if (l.length > 40 || NOT_MIC.any { l.contains(it) || id.contains(it) }) return false
+        val idWords = id.split('_', '-', '.')
+        return MIC_WORDS.any { l.contains(it) } || MIC_STARTS.any { l.startsWith(it) } || l == "mic" ||
+            "mic" in idWords || "microphone" in idWords || id.contains("voice_input")
     }
 
     /**
@@ -91,13 +99,14 @@ object AssistantMirror {
     /** Hints and disclaimers of the assistant's own screen, not part of the conversation. */
     private fun isChrome(text: String): Boolean {
         val l = text.lowercase()
-        return l.length < 120 && CHROME_WORDS.any { l.contains(it) }
+        return l.length < 120 && (l.contains("gemini") || CHROME_STARTS.any { l.startsWith(it) })
     }
 
-    private const val MIN_TEXT = 8
-    private val MIC_WORDS = listOf("micr", "microphone", "voice input", "entrada de voz", "usar voz", "use voice", "hablar", "dictar", "dictate")
-    private val NOT_MIC = listOf("live", "stop", "deten", "silenc", "mute", "pausa", "pause")
-    private val CHROME_WORDS = listOf("gemini", "google", "escribe, habla", "type, talk", "pregunta a", "ask ")
+    private const val MIN_TEXT = 4
+    private val MIC_WORDS = listOf("micrófono", "microfono", "microphone")
+    private val MIC_STARTS = listOf("voice input", "entrada de voz", "usar voz", "use voice", "hablar", "dictar", "dictate")
+    private val NOT_MIC = listOf("live", "stop", "deten", "silenc", "mute", "pausa", "pause", "desactiv", "apagar", "turn off")
+    private val CHROME_STARTS = listOf("escribe, habla", "type, talk", "pregunta a", "ask ")
 }
 
 /**

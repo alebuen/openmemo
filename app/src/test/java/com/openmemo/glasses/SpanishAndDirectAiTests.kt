@@ -133,6 +133,9 @@ class DirectAiParsingTest {
         assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Abrir Gemini Live"))
         assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Detener micrófono"))
         assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Enviar"))
+        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Desactivar micrófono"))
+        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("", "com.google.android.googlequicksearchbox:id/dynamic_color_chip"))
+        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Cómo hablar en público sin nervios y con seguridad total"))
     }
 
     @Test

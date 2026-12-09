@@ -290,12 +290,21 @@ class VoiceAiEngine(
         scope.launch {
             val pcm = testPcm ?: GlassesMicRecorder.recordUtterance(cancel)
             if (cancel.get()) return@launch
+            if (pcm.isEmpty()) {
+                // Nothing was said: do not send silence to the speech service (it tends to invent a word for it).
+                mainHandler.post {
+                    if (cloudCancel !== cancel) return@post
+                    cloudCancel = null
+                    deliver("", fromGlassesButton, onTranscript)
+                }
+                return@launch
+            }
             Log.i(TAG, "recorded ${pcm.size / 32} ms; sending to ${s.speechProvider}")
             if (fromGlassesButton) transport.showTextOnGlasses("…", "AI", useNotificationChannel = false)
             val result = runCatching {
                 CloudSpeechToText.transcribe(
                     s.speechProvider, s.speechCustomUrl, secretStore.speechApiKey(s.speechProvider),
-                    s.aiLanguage, GlassesMicRecorder.toWav(pcm)
+                    s.aiLanguage, GlassesMicRecorder.toWav(pcm), live = true
                 )
             }
             mainHandler.post {

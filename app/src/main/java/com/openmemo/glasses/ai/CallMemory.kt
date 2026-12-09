@@ -42,10 +42,15 @@ class CallMemory(
     private val shownAtMs = HashMap<String, Long>()
 
     /** Call notifications on screen right now (their keys): a call is ringing or going on. */
-    private val liveCalls = HashSet<String>()
+    private val liveCalls = HashMap<String, Long>()
 
     @Synchronized
-    fun callInProgress(): Boolean = liveCalls.isNotEmpty()
+    fun callInProgress(): Boolean {
+        // If Android never told us the notification went away, do not believe in a call for hours.
+        val oldest = System.currentTimeMillis() - LIVE_CALL_MAX_MS
+        liveCalls.values.removeAll { it < oldest }
+        return liveCalls.isNotEmpty()
+    }
 
     @Synchronized
     fun onCallNotificationRemoved(notificationKey: String) {
@@ -78,7 +83,7 @@ class CallMemory(
      */
     @Synchronized
     fun onCallNotification(name: String, notificationKey: String = "", nowMs: Long = System.currentTimeMillis()): String? {
-        if (notificationKey.isNotEmpty()) liveCalls.add(notificationKey)
+        if (notificationKey.isNotEmpty()) liveCalls[notificationKey] = nowMs
         if (name.isBlank()) return null
         seenCalls.addLast(name to nowMs)
         while (seenCalls.size > MAX_SEEN) seenCalls.removeFirst()

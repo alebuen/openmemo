@@ -53,7 +53,16 @@ class AssistantController(
     /** The question being answered; a newer one (or a press) cancels it so answers never pile up. */
     @Volatile private var askJob: kotlinx.coroutines.Job? = null
 
+    /** Bumped by every press and every new question: work started under an older number is thrown away. */
+    private val turnGen = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var followUpTimer: kotlinx.coroutines.Job? = null
+    /** Gemini's screen text for the lens, newest only, shown in order. */
+    private val mirrorText = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
     private fun dropOlderAnswers() {
+        turnGen.incrementAndGet()
+        followUpTimer?.cancel()
+        followUpTimer = null
         askJob?.cancel()
         askJob = null
         player.clear()
@@ -67,7 +76,8 @@ class AssistantController(
         client.onEvent = ::onServiceEvent
         client.onServiceRequest = ::onServiceRequest
         // The phone's assistant (Gemini) mirrored on the lens: what it heard and what it answers.
-        com.openmemo.glasses.service.AssistantMirror.onScreen = { text -> scope.launch { player.showStatus("Gemini", text) } }
+        com.openmemo.glasses.service.AssistantMirror.onScreen = { text -> mirrorText.trySend(text) }
+        scope.launch { for (text in mirrorText) runCatching { player.showStatus("Gemini", text) } }
         com.openmemo.glasses.service.AssistantMirror.note = { line -> transport.note(line) }
         recordings.onPartFinished = { meta, file, part, last, durationMs ->
             val s = settingsStore.settings.value
@@ -85,11 +95,14 @@ class AssistantController(
     /** Glasses temple long-press / AI shortcut: listen for a question or a recording command. */
     fun onGlassesTrigger() {
         // A press while the assistant is talking or waiting for the next sentence ends the conversation.
-        if (conversationActive || speaker.isSpeaking()) {
+        // Not when a drafted reply waits: then the press is there to say "enviar" or "cancelar".
+        val confirming = hasPendingDraft()
+        val listening = voice.state.value.phase == VoiceAiPhase.LISTENING
+        if (!confirming && (conversationActive || speaker.isSpeaking() || listening)) {
             endConversation(showOnGlasses = true)
             return
         }
-        dropOlderAnswers()
+        if (confirming) speaker.stop() else dropOlderAnswers()
         scope.launch {
             recordings.pauseForListening()
             voice.startVoiceTurn(
@@ -97,6 +110,22 @@ class AssistantController(
                 onTurnEnd = { recordings.resumeAfterListening() }
             ) { text -> onUtterance(text) }
         }
+    }
+
+    /** The glasses came off or disconnected: nothing may keep talking or listening on the phone. */
+    fun silence() = endConversation(showOnGlasses = false)
+
+    private fun glassesConnected() = transport.status.value.state == com.openmemo.glasses.bluetooth.ConnectionState.CONNECTED
+
+    /** True when the phone's sound goes to a Bluetooth device (the glasses), not to its own speaker. */
+    private fun soundGoesToGlasses(): Boolean {
+        if (!glassesConnected()) return false
+        val audio = appContext.getSystemService(android.media.AudioManager::class.java) ?: return true
+        val bluetooth = setOf(
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER
+        )
+        return runCatching { audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in bluetooth } }.getOrDefault(true)
     }
 
     private fun endConversation(showOnGlasses: Boolean) {
@@ -112,8 +141,14 @@ class AssistantController(
     /** Conversation mode: after an answer, listen again without a button press. Silence ends it. */
     private fun listenForFollowUp() {
         if (!conversationActive) return
+        val gen = turnGen.get()
         scope.launch {
             recordings.pauseForListening()
+            // A press while the recording was pausing ended the conversation: do not open the mic after it.
+            if (!conversationActive || gen != turnGen.get()) {
+                recordings.resumeAfterListening()
+                return@launch
+            }
             voice.startVoiceTurn(
                 fromGlassesButton = true,
                 onTurnEnd = {
@@ -136,7 +171,9 @@ class AssistantController(
      */
     fun onUtterance(spoken: String) {
         askJob?.cancel()
-        player.clear()
+        turnGen.incrementAndGet()
+        followUpTimer?.cancel()
+        player.clear(closeLens = false)
         askJob = scope.launch {
             if (handleDraftConfirmation(spoken)) return@launch
             val bare = spoken.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
@@ -219,7 +256,7 @@ class AssistantController(
         if (System.currentTimeMillis() - draft.atMs > DRAFT_VALID_MS) return false
         val said = spoken.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
         return when {
-            said in SEND_WORDS -> {
+            said in SEND_WORDS || (!said.startsWith("no ") && SEND_VERBS.any { said.startsWith(it) || said.contains(" $it") }) -> {
                 val ok = NotificationBridge.sendDirectReply(appContext, draft.target, draft.text)
                 if (ok) player.workingChime() else player.errorTone()
                 transport.showTextOnGlasses(
@@ -256,6 +293,7 @@ class AssistantController(
     /** Claude or Gemini from the phone: answer on the lens and aloud; a drafted reply waits for "enviar". */
     private suspend fun askDirect(text: String) {
         val clientId = "u-" + UUID.randomUUID()
+        val gen = turnGen.get()
         inbox.add(InboxItem(clientId, InboxKind.USER, System.currentTimeMillis(), text, requestId = clientId, pending = true))
         val s = settingsStore.settings.value
         val who = if (s.aiBrain == AiBrain.GEMINI) "Gemini" else "Claude"
@@ -265,7 +303,13 @@ class AssistantController(
         val notifications = if (s.aiSeesNotifications) recentNotifications() else emptyList()
         val context = listOf(notificationContext(notifications), runCatching { extraContext() }.getOrDefault(""))
             .filter { it.isNotBlank() }.joinToString("\n\n")
-        runCatching { direct.ask(text, context) }
+        val result = runCatching { direct.ask(text, context) }
+        // The request cannot be interrupted; if a press or a newer question came meanwhile, its answer is dropped here.
+        if (gen != turnGen.get()) {
+            inbox.update(clientId) { it.copy(pending = false) }
+            return
+        }
+        result
             .onSuccess { answer ->
                 val (shown, draft) = DirectAi.splitDraft(answer)
                 val replyable = notifications.filter { it.canReply && it.repliedText == null }
@@ -288,13 +332,15 @@ class AssistantController(
                 player.enqueue(reply, late = false)
                 val aloud = if (draft != null && target != null) "Para ${target.title}: ${draft.text}. ¿Enviar o cancelar?" else display
                 // Conversation mode: once the answer has been said (or read, when the voice is off), listen again.
-                conversationActive = s.aiConversation
-                val speaking = s.aiSpeakReplies &&
-                    speaker.speak(aloud, ReplySpeaker.languageFor(aloud, s.aiLanguage), onDone = { listenForFollowUp() })
-                if (!speaking && s.aiConversation) {
-                    scope.launch {
+                // Never by itself when a drafted reply waits: sending needs a deliberate press. Never without the glasses.
+                val onGlasses = soundGoesToGlasses()
+                conversationActive = s.aiConversation && onGlasses && pendingDraft == null
+                val speaking = s.aiSpeakReplies && onGlasses &&
+                    speaker.speak(aloud, ReplySpeaker.languageFor(aloud, s.aiLanguage), onDone = { if (gen == turnGen.get()) listenForFollowUp() })
+                if (!speaking && conversationActive) {
+                    followUpTimer = scope.launch {
                         kotlinx.coroutines.delay((aloud.length * 70L).coerceIn(3_000L, 20_000L))
-                        listenForFollowUp()
+                        if (gen == turnGen.get()) listenForFollowUp()
                     }
                 }
             }
@@ -411,6 +457,7 @@ class AssistantController(
             "gracias", "muchas gracias", "adios", "adiós", "es todo", "eso es todo", "nada mas", "nada más",
             "thanks", "thank you", "bye", "goodbye", "that s all", "thats all", "never mind", "nevermind"
         )
+        val SEND_VERBS = listOf("envia", "envía", "enviar", "manda", "mánda", "send")
         val SEND_WORDS = setOf(
             "enviar", "envia", "envía", "envialo", "envíalo", "mandalo", "mándalo", "manda", "mandar", "si", "sí", "si enviar",
             "sí enviar", "dale", "va", "sale", "send", "send it", "yes", "yes send it", "ok", "okay"

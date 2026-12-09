@@ -67,10 +67,15 @@ class ReplyPlayer(
     @Volatile private var playJob: Job? = null
 
     /** Drops every answer that waits or is being shown: only the newest question matters. */
-    fun clear() {
+    fun clear(closeLens: Boolean = true) {
         synchronized(queue) { queue.clear() }
         playJob?.cancel()
         stopCurrentAudio()
+        if (!closeLens) return
+        closeDisplayJob?.cancel()
+        // Also when nothing seems open: after a press the glasses may have left our page on their own.
+        pageOpen = false
+        scope.launch { transport.sendAckTracked(MemoProtocol.teleprompterStop(), waitAck = false) }
     }
     @Volatile
     private var pageOpen = false
@@ -120,7 +125,11 @@ class ReplyPlayer(
         if (!glassesReady()) return
         closeDisplayJob?.cancel()
         if (GlassesDisplayOwner.busyWith != null) transport.showTextOnGlasses(text, title, useNotificationChannel = true)
-        else renderPage(title, text)
+        else {
+            renderPage(title, text)
+            // A status with nothing after it (an error, Gemini's last words) must not stay on the lens for good.
+            scheduleCloseDisplay()
+        }
     }
 
     private suspend fun play(reply: AiReply, late: Boolean) {

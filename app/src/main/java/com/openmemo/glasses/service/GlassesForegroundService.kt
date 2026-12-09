@@ -71,6 +71,13 @@ class GlassesForegroundService : Service() {
         }
     }
 
+    /** Android's "sound is about to come out of the phone's speaker" (the glasses' audio link dropped). */
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            (application as OpenMemoApp).assistant.silence()
+        }
+    }
+
     private val snapReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val app = application as OpenMemoApp
@@ -163,6 +170,11 @@ class GlassesForegroundService : Service() {
         ensureChannel()
         (application as OpenMemoApp).runShortcut = { id -> handleShortcut(application as OpenMemoApp, id) }
         startForegroundWithTypes("Standby — tap to connect")
+        runCatching {
+            ContextCompat.registerReceiver(
+                this, noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
         ContextCompat.registerReceiver(
             this,
             snapReceiver,
@@ -197,6 +209,8 @@ class GlassesForegroundService : Service() {
                         scope.launch { app.calendarSync.syncToGlasses() }
                     }
                 }
+                // Glasses gone: the voice would continue on the phone's own speaker.
+                if (st.state != ConnectionState.CONNECTED && lastConnState == ConnectionState.CONNECTED) app.assistant.silence()
                 lastConnState = st.state
                 val text = when (st.state) {
                     ConnectionState.CONNECTED -> {
@@ -220,6 +234,7 @@ class GlassesForegroundService : Service() {
                     is GlassesEvent.KwsTriggered -> {
                         handleGlassesLongPress(app)
                     }
+                    is GlassesEvent.WearState -> if (!event.worn) app.assistant.silence()
                     is GlassesEvent.ShortcutPressed -> handleShortcut(app, event.shortcutId)
                     is GlassesEvent.MemoMemoryRequest -> {
                         // Memo Memory switched on the glasses: run our all-day recording instead of the official cloud one.
@@ -273,10 +288,10 @@ class GlassesForegroundService : Service() {
         val cfg = app.settingsStore.settings.value
         // The phone's assistant is on screen: this press closes it instead of opening another one.
         val mirror = AssistantMirrorService.instance
-        if (mirror != null && mirror.assistantOnScreen()) {
+        if (mirror != null && AssistantMirror.sessionActive() && mirror.assistantOnScreen()) {
             mirror.closeAssistant()
+            app.assistant.silence() // also takes Gemini's text off the lens
             app.transport.sendNoWait(MemoProtocol.voiceAiClose())
-            app.transport.closeTextDisplay()
             return
         }
         // A reply drafted by the AI is waiting for "enviar" / "cancelar": this press answers that, it is not a dictated reply.
@@ -406,6 +421,7 @@ class GlassesForegroundService : Service() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(snapReceiver) }
+        runCatching { unregisterReceiver(noisyReceiver) }
         scope.cancel()
         super.onDestroy()
     }
