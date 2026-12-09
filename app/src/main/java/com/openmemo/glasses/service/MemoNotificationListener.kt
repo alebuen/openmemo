@@ -184,6 +184,7 @@ class MemoNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        runCatching { (application as? OpenMemoApp)?.callMemory?.onCallNotificationRemoved(sbn.key) }
         if (Plugins.all.any { it.onNotificationRemoved(sbn) }) return
         NotificationBridge.news.forget(sbn.key)
         NotificationBridge.removeByKey(sbn.key)
@@ -195,7 +196,7 @@ class MemoNotificationListener : NotificationListenerService() {
         if (n.category != Notification.CATEGORY_CALL) return
         val app = application as? OpenMemoApp ?: return
         val who = n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-        val text = runCatching { app.callMemory.onCallNotification(who) }.getOrNull() ?: return
+        val text = runCatching { app.callMemory.onCallNotification(who, sbn.key) }.getOrNull() ?: return
         scope.launch {
             runCatching { app.transport.showTextOnGlasses(text, "Pendiente: $who", useNotificationChannel = true) }
         }

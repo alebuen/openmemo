@@ -98,6 +98,7 @@ class OpenMemoApp : Application() {
         dayNotes.onNotesChanged = dayDigests::onNotesChanged
         transcriptions.onBlockAdded = dayNotes::onBlock
         callMemory = com.openmemo.glasses.ai.CallMemory(dataRoot, settingsStore, secretStore, recordings)
+        com.openmemo.glasses.service.GlassesMemoryRecorder.appCallOngoing = { callMemory.callInProgress() }
         transcriptions.onRecordingTranscribed = { meta, transcript ->
             if (meta.kind == com.openmemo.glasses.service.RecordingKind.CALL) callMemory.onCallTranscribed(meta, transcript)
         }

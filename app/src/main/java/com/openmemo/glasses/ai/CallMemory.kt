@@ -41,6 +41,17 @@ class CallMemory(
     private val seenCalls = ArrayDeque<Pair<String, Long>>()
     private val shownAtMs = HashMap<String, Long>()
 
+    /** Call notifications on screen right now (their keys): a call is ringing or going on. */
+    private val liveCalls = HashSet<String>()
+
+    @Synchronized
+    fun callInProgress(): Boolean = liveCalls.isNotEmpty()
+
+    @Synchronized
+    fun onCallNotificationRemoved(notificationKey: String) {
+        liveCalls.remove(notificationKey)
+    }
+
     init {
         runCatching {
             if (file.exists()) {
@@ -66,7 +77,8 @@ class CallMemory(
      * lens when something is pending with them and it wasn't shown in the last couple of minutes.
      */
     @Synchronized
-    fun onCallNotification(name: String, nowMs: Long = System.currentTimeMillis()): String? {
+    fun onCallNotification(name: String, notificationKey: String = "", nowMs: Long = System.currentTimeMillis()): String? {
+        if (notificationKey.isNotEmpty()) liveCalls.add(notificationKey)
         if (name.isBlank()) return null
         seenCalls.addLast(name to nowMs)
         while (seenCalls.size > MAX_SEEN) seenCalls.removeFirst()
