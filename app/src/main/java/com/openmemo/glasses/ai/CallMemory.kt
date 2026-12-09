@@ -149,6 +149,7 @@ class CallMemory(
         private const val TAG = "OpenMemoCalls"
         const val UNKNOWN = "unknown caller"
         private const val MAX_SEEN = 30
+        private const val LIVE_CALL_MAX_MS = 3 * 3600_000L
         private const val MAX_CONTEXT_CONTACTS = 12
         private const val BEFORE_MS = 3 * 60_000L
         private const val AFTER_MS = 60_000L
