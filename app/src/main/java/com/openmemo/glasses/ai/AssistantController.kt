@@ -50,6 +50,15 @@ class AssistantController(
 
     /** True from an answer being read aloud until the follow-up listening ends (conversation mode). */
     @Volatile private var conversationActive = false
+    /** The question being answered; a newer one (or a press) cancels it so answers never pile up. */
+    @Volatile private var askJob: kotlinx.coroutines.Job? = null
+
+    private fun dropOlderAnswers() {
+        askJob?.cancel()
+        askJob = null
+        player.clear()
+        speaker.stop()
+    }
 
     /** True while a drafted reply waits for confirmation: the next long-press is the user's yes or no. */
     fun hasPendingDraft(): Boolean = pendingDraft?.let { System.currentTimeMillis() - it.atMs < DRAFT_VALID_MS } == true
@@ -80,6 +89,7 @@ class AssistantController(
             endConversation(showOnGlasses = true)
             return
         }
+        dropOlderAnswers()
         scope.launch {
             recordings.pauseForListening()
             voice.startVoiceTurn(
@@ -91,7 +101,7 @@ class AssistantController(
 
     private fun endConversation(showOnGlasses: Boolean) {
         conversationActive = false
-        speaker.stop()
+        dropOlderAnswers()
         voice.stopListening()
         if (showOnGlasses) scope.launch {
             transport.sendNoWait(MemoProtocol.voiceAiClose())
@@ -125,7 +135,9 @@ class AssistantController(
      * [VoiceCommands.decide] picks which, using EmbeddingGemma on the phone when it is on.
      */
     fun onUtterance(spoken: String) {
-        scope.launch {
+        askJob?.cancel()
+        player.clear()
+        askJob = scope.launch {
             if (handleDraftConfirmation(spoken)) return@launch
             val bare = spoken.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
             if (bare in GOODBYE_WORDS) {
@@ -287,6 +299,7 @@ class AssistantController(
                 }
             }
             .onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e // a newer question replaced this one
                 Log.w(TAG, "in-app AI failed: ${e.message}")
                 inbox.update(clientId) { it.copy(pending = false, progress = e.message) }
                 player.errorTone()

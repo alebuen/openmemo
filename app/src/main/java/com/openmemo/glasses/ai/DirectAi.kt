@@ -26,7 +26,7 @@ class DirectAi(
 ) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     /** The last few turns, so "and tomorrow?" makes sense. Forgotten after [FORGET_AFTER_MS] of silence. */

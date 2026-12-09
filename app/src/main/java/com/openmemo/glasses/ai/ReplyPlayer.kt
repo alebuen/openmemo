@@ -64,6 +64,14 @@ class ReplyPlayer(
     /** Stops the audio that is playing right now (set while playing, main thread only). */
     private var stopCurrent: (() -> Unit)? = null
     private var closeDisplayJob: Job? = null
+    @Volatile private var playJob: Job? = null
+
+    /** Drops every answer that waits or is being shown: only the newest question matters. */
+    fun clear() {
+        synchronized(queue) { queue.clear() }
+        playJob?.cancel()
+        stopCurrentAudio()
+    }
     @Volatile
     private var pageOpen = false
     private val tones = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
@@ -76,8 +84,13 @@ class ReplyPlayer(
                     wake.receive()
                     continue
                 }
-                runCatching { play(next.first, next.second) }
-                    .onFailure { Log.w(TAG, "playback failed: ${it.message}") }
+                // Its own job, so a new question can drop the answer that is on screen ([clear]).
+                val job = scope.launch {
+                    runCatching { play(next.first, next.second) }
+                        .onFailure { Log.w(TAG, "playback failed: ${it.message}") }
+                }
+                playJob = job
+                job.join()
             }
         }
     }
