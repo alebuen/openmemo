@@ -165,7 +165,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         // only a real phone call puts Android in MODE_IN_CALL (voice commands use MODE_IN_COMMUNICATION).
         // A WhatsApp (or other app) call uses MODE_IN_COMMUNICATION too; it counts when the phone is showing a call.
         val mode = audioManager.mode
-        val appCall = mode == android.media.AudioManager.MODE_IN_COMMUNICATION && runCatching { appCallOngoing() }.getOrDefault(false)
+        val appCall = mode == android.media.AudioManager.MODE_IN_COMMUNICATION && runCatching { AppCalls.ongoing() }.getOrDefault(false)
         if (mode != android.media.AudioManager.MODE_IN_CALL && !appCall) {
             Log.i(TAG, "headset audio opened, but no phone call (mode $mode): not recording a call")
             return
@@ -252,9 +252,11 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
     }
 
     private companion object {
-        /** True while the phone shows a call from an app (WhatsApp, Telegram…); set by the app at start. */
-        @Volatile var appCallOngoing: () -> Boolean = { false }
-
         const val TAG = "OpenMemoMemory"
     }
+}
+
+/** Whether the phone is showing a call from an app (WhatsApp, Telegram…); the app sets [ongoing] at start. */
+object AppCalls {
+    @Volatile var ongoing: () -> Boolean = { false }
 }
