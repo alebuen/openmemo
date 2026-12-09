@@ -197,9 +197,10 @@ class AssistantController(
     private suspend fun askDirect(text: String) {
         val clientId = "u-" + UUID.randomUUID()
         inbox.add(InboxItem(clientId, InboxKind.USER, System.currentTimeMillis(), text, requestId = clientId, pending = true))
-        player.workingChime()
-        player.showStatus("AI", "Thinking…")
         val s = settingsStore.settings.value
+        val who = if (s.aiBrain == AiBrain.GEMINI) "Gemini" else "Claude"
+        player.workingChime()
+        player.showStatus(who, "Thinking…")
         val notifications = if (s.aiSeesNotifications) recentNotifications() else emptyList()
         runCatching { direct.ask(text, notificationContext(notifications)) }
             .onSuccess { answer ->
@@ -218,9 +219,9 @@ class AssistantController(
                 inbox.update(clientId) { it.copy(pending = false, answeredAtMs = now) }
                 val reply = AiReply(
                     seq = 0L, replyId = "d-" + UUID.randomUUID(), requestId = clientId, final = true, urgent = false,
-                    title = null, text = display, audioUrl = null, transcript = null, expiresAtMs = null
+                    title = who, text = display, audioUrl = null, transcript = null, expiresAtMs = null
                 )
-                inbox.add(InboxItem(id = reply.replyId, kind = InboxKind.REPLY, timeMs = now, text = display, requestId = clientId))
+                inbox.add(InboxItem(id = reply.replyId, kind = InboxKind.REPLY, timeMs = now, text = display, title = who, requestId = clientId))
                 player.enqueue(reply, late = false)
                 if (s.aiSpeakReplies) {
                     val aloud = if (draft != null && target != null) "Para ${target.title}: ${draft.text}. ¿Enviar o cancelar?" else display
@@ -231,7 +232,7 @@ class AssistantController(
                 Log.w(TAG, "in-app AI failed: ${e.message}")
                 inbox.update(clientId) { it.copy(pending = false, progress = e.message) }
                 player.errorTone()
-                player.showStatus("AI", e.message ?: "AI request failed")
+                player.showStatus(who, e.message ?: "AI request failed")
             }
     }
 

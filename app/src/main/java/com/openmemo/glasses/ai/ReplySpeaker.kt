@@ -34,7 +34,8 @@ class ReplySpeaker(context: Context) {
         private const val TAG = "OpenMemoSpeaker"
 
         /** Spanish answers are read in Spanish even when the speech setting is English, and the other way round. */
-        fun languageFor(text: String, settingTag: String): String {
+        fun languageFor(text: String, setting: String): String {
+            val settingTag = if (setting == "auto" || setting.isBlank()) "es-MX" else setting
             val spanishMarks = text.count { it in "áéíóúñ¿¡ÁÉÍÓÚÑ" }
             val words = " " + text.lowercase() + " "
             val spanishWords = listOf(" el ", " la ", " que ", " de ", " es ", " en ", " los ", " por ", " para ", " tu ", " una ").count { words.contains(it) }

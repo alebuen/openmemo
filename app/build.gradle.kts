@@ -14,8 +14,8 @@ android {
         applicationId = "com.openmemo.glasses"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.2.0-ab"
+        versionCode = 4
+        versionName = "0.2.1-ab"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -32,6 +32,17 @@ android {
     // Plugin manifests merge in through the build-type source sets (main keeps the app manifest).
     val pluginManifest = writePluginManifest(plugins)
     listOf("debug", "release").forEach { sourceSets.getByName(it) { manifest.srcFile(pluginManifest) } }
+
+    // One fixed key for every build, so a newer APK installs over the older one and keeps its settings.
+    // It is the usual throwaway "debug" key, kept in the repository on purpose: it proves nothing about who built an APK.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
 
     buildTypes {
         // The APK built by CI is the debug variant (no release keystore): keep it installable but not debuggable,

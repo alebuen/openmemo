@@ -64,6 +64,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Shown for a moment to ask Android for the phone's assistant (Gemini); it has nothing to display. -->
+        <activity
+            android:name=".service.AssistTrampolineActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver
             android:name=".service.StartupReceiver"
             android:exported="false">

@@ -1,7 +1,13 @@
-# OpenMemo 0.2.0-ab: changes on top of upstream `main`
+# OpenMemo 0.2.1-ab: changes on top of upstream `main`
 
-Status: **not compiled yet.** These edits were written and checked by reading the code and by re-running the
-pure logic in Python; the first real compile is the GitHub Actions build. Expect a round of fixes.
+Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
+
+## 0.2.1-ab
+- "Gemini" now asks Android for the phone's assistant the way the phone's own gesture does (0.2.0 opened the Google app's search).
+- Long-press dictation of replies is off by default, so a long press always opens the assistant.
+- The lens title says who answered: Claude or Gemini.
+- Speech language "Spanish + English": the default. The phone's free recognizer switches where it supports it; a cloud provider detects the language per sentence.
+- One fixed signing key: builds from now on install over each other (0.2.0-ab must be uninstalled once).
 
 ## Spanish
 - Speech language: Spanish (Mexico) is the default; English stays selectable (Settings → AI service → Replies). Hebrew is removed from the menus.
@@ -41,6 +47,4 @@ pure logic in Python; the first real compile is the GitHub Actions build. Expect
 
 ## Not done yet
 - Relay on a laptop/server for tools such as Todoist: the WebSocket service option is kept for it.
-- A fixed signing key: every CI build is signed with a new throwaway key, so installing a newer build means
-  uninstalling the old one first (settings and keys are lost).
 - The Home screen still shows "Not configured" for the AI service when the in-app AI is used.

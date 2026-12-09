@@ -427,8 +427,9 @@ private fun AiServiceSettings(app: OpenMemoApp) {
 
     SectionLabel("Replies")
     GroupCard {
-        ChoiceRow("Speech language", listOf("es-MX", "en-US"), s.aiLanguage,
-            label = { if (it == "es-MX") "Spanish (Mexico)" else "English" }) { v ->
+        ChoiceRow("Speech language", listOf("auto", "es-MX", "en-US"), s.aiLanguage,
+            label = { when (it) { "auto" -> "Spanish + English"; "es-MX" -> "Spanish (Mexico)"; else -> "English" } },
+            subtitle = "Spanish + English works best with a cloud speech-to-text provider; the phone's free recognizer switches languages only where it supports it") { v ->
             app.settingsStore.update { it.copy(aiLanguage = v) }
         }
         RowDivider()

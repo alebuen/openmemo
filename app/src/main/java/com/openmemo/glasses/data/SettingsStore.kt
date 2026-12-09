@@ -136,7 +136,7 @@ data class AppSettings(
     val notifCharsPerPage: Int = 120,
     val notifPageDelaySec: Int = 4,
     val notifAutoDismissSec: Int = 12,
-    val notifTempleVoiceReply: Boolean = true,
+    val notifTempleVoiceReply: Boolean = false,
     val notifUseAllowlist: Boolean = false,
     val allowedPackages: Set<String> = emptySet(),
     val blockedPackages: Set<String> = setOf("android", "com.android.systemui", "com.openmemo.glasses"),
@@ -164,7 +164,8 @@ data class AppSettings(
     val teleVolumeKeyTurn: Boolean = true,
 
     // Voice AI (Custom User Server)
-    val aiLanguage: String = "es-MX",
+    /** "auto" = Spanish and English together (the recognizer switches by itself where it can). */
+    val aiLanguage: String = "auto",
     val speechProvider: SpeechProvider = SpeechProvider.PHONE,
     /** Base address of an OpenAI-compatible server, e.g. https://host:8448 (tools/whisper-server). */
     val speechCustomUrl: String = "",
@@ -209,7 +210,7 @@ data class AppSettings(
     val transcriptionCloud: SpeechProvider = SpeechProvider.OPENAI,
     /** With the phone engine, recordings longer than this go to [transcriptionCloud]; 0 = never. */
     val cloudForLongerThanMin: Int = 0,
-    val transcriptionLanguage: String = "es",
+    val transcriptionLanguage: String = "auto",
     val autoTranscribe: Boolean = true,
 
     // Device-level display (applied by the glasses to every screen)
@@ -311,7 +312,7 @@ class SettingsStore(context: Context) {
             teleLinesPerPage = prefs.getInt("tele_lines_page", d.teleLinesPerPage),
             teleWpm = prefs.getInt("tele_wpm", d.teleWpm),
             teleVolumeKeyTurn = prefs.getBoolean("tele_vol_turn", d.teleVolumeKeyTurn),
-            aiLanguage = (prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage).takeIf { it in setOf("es-MX", "en-US") } ?: d.aiLanguage,
+            aiLanguage = (prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage).takeIf { it in setOf("auto", "es-MX", "en-US") } ?: d.aiLanguage,
             speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
             speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
             uploadRecordings = prefs.getBoolean("rec_upload", d.uploadRecordings),

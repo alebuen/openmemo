@@ -76,5 +76,7 @@ class DirectAiParsingTest {
         assertEquals("es-MX", ReplySpeaker.languageFor("El clima está soleado", "en-US"))
         assertEquals("en-US", ReplySpeaker.languageFor("The weather is sunny and it is warm", "es-MX"))
         assertEquals("es-MX", ReplySpeaker.languageFor("Listo", "es-MX"))
+        assertEquals("es-MX", ReplySpeaker.languageFor("Listo", "auto"))
+        assertEquals("en-US", ReplySpeaker.languageFor("The meeting is at five and you are late", "auto"))
     }
 }

@@ -21,6 +21,18 @@ object PhoneAssistant {
 
     /** Returns false when no assistant could be opened. */
     fun launch(context: Context): Boolean {
+        // The reliable way: a moment on screen to ask Android for its current assistant (see AssistTrampolineActivity).
+        val viaSystem = runCatching {
+            context.startActivity(
+                Intent(context, AssistTrampolineActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            )
+            true
+        }.getOrElse {
+            Log.w(TAG, "assist screen failed: ${it.message}")
+            false
+        }
+        if (viaSystem) return true
         val attempts = listOf(Intent.ACTION_VOICE_COMMAND, Intent.ACTION_ASSIST)
         for (action in attempts) {
             val ok = runCatching {
