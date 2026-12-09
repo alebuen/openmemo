@@ -590,6 +590,10 @@ class GlassesTransport(
                             }
                         }
                     }
+                    // The glasses' own settings as they report them (0x01/0x06), in full, for Settings → Advanced.
+                    0x06 -> pkg.bodyFields.firstOrNull { it.type != 0x06 }?.let { f ->
+                        runCatching { log("SYS", "Glasses settings: " + f.asUtf8().take(900)) }
+                    }
                     0x30 -> _events.tryEmit(GlassesEvent.PhoneCall(pkg.bodyFields.firstOrNull()?.asUint8() ?: 0))
                     0x2D -> _events.tryEmit(GlassesEvent.WearState((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
                     0x3C -> _events.tryEmit(GlassesEvent.LongRecordingStatus((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))

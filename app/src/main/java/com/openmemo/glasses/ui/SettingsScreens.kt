@@ -906,6 +906,10 @@ private fun AdvancedSettings(app: OpenMemoApp) {
             OutlinedButton(onClick = { app.transport.sendNoWait(MemoProtocol.restartDevice()) }) { Text("Restart") }
         }
         RowDivider()
+        SettingRow("Glasses settings", "Asks the glasses for their settings; the answer appears in the packet log below") {
+            OutlinedButton(onClick = { app.transport.sendNoWait(MemoProtocol.queryDeviceStatus()) }) { Text("Read") }
+        }
+        RowDivider()
         var testIndex by remember { mutableStateOf(0) }
         val letter = MemoProtocol.NOTIFICATION_TESTS[testIndex % MemoProtocol.NOTIFICATION_TESTS.size]
         SettingRow("Notification card test", "Empties the card, sends test $letter. Then look at the Notifications card on the glasses.") {
