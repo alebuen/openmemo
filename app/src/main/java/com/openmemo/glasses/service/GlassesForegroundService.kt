@@ -263,8 +263,22 @@ class GlassesForegroundService : Service() {
         app.transport.sendNoWait(MemoProtocol.setDisplaySettings(s.brightness, s.verticalPosition, s.focalDistance))
     }
 
+    @Volatile private var lastTriggerMs = 0L
+
     private fun handleGlassesLongPress(app: OpenMemoApp) {
+        // One press can arrive as two packets (0x0C/0x20 and 0x0E/0x0A): the second must not restart what the first stopped.
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (nowMs - lastTriggerMs < 1_500L) return
+        lastTriggerMs = nowMs
         val cfg = app.settingsStore.settings.value
+        // The phone's assistant is on screen: this press closes it instead of opening another one.
+        val mirror = AssistantMirrorService.instance
+        if (mirror != null && mirror.assistantOnScreen()) {
+            mirror.closeAssistant()
+            app.transport.sendNoWait(MemoProtocol.voiceAiClose())
+            app.transport.closeTextDisplay()
+            return
+        }
         // A reply drafted by the AI is waiting for "enviar" / "cancelar": this press answers that, it is not a dictated reply.
         if (app.assistant.hasPendingDraft()) {
             app.assistant.onGlassesTrigger()

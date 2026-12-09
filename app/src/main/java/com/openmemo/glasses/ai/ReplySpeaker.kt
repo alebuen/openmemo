@@ -55,6 +55,8 @@ class ReplySpeaker(context: Context) {
         }.also { ok -> if (!ok) whenDone.remove(id) }
     }
 
+    fun isSpeaking(): Boolean = ready && runCatching { tts.isSpeaking }.getOrDefault(false)
+
     fun stop() {
         whenDone.clear()
         if (ready) runCatching { tts.stop() }

@@ -57,6 +57,9 @@ class AssistantController(
     init {
         client.onEvent = ::onServiceEvent
         client.onServiceRequest = ::onServiceRequest
+        // The phone's assistant (Gemini) mirrored on the lens: what it heard and what it answers.
+        com.openmemo.glasses.service.AssistantMirror.onScreen = { text -> scope.launch { player.showStatus("Gemini", text) } }
+        com.openmemo.glasses.service.AssistantMirror.note = { line -> transport.note(line) }
         recordings.onPartFinished = { meta, file, part, last, durationMs ->
             val s = settingsStore.settings.value
             if (s.uploadRecordings) uploads.enqueue(meta, file, part, last, durationMs)
@@ -73,7 +76,7 @@ class AssistantController(
     /** Glasses temple long-press / AI shortcut: listen for a question or a recording command. */
     fun onGlassesTrigger() {
         // A press while the assistant is talking or waiting for the next sentence ends the conversation.
-        if (conversationActive) {
+        if (conversationActive || speaker.isSpeaking()) {
             endConversation(showOnGlasses = true)
             return
         }
@@ -184,6 +187,8 @@ class AssistantController(
         scope.launch {
             transport.sendNoWait(MemoProtocol.voiceAiClose())
             val allowed = PhoneAssistant.canLaunchFromBackground(appContext)
+            // With the mirror on, Gemini's microphone is tapped once it opens and its text goes to the lens.
+            if (com.openmemo.glasses.service.AssistantMirrorService.running) com.openmemo.glasses.service.AssistantMirror.begin()
             val opened = PhoneAssistant.launch(appContext)
             if (!allowed || !opened) {
                 player.errorTone()

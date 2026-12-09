@@ -667,6 +667,9 @@ class GlassesTransport(
         _status.value = _status.value.copy(state = ConnectionState.ERROR, lastError = msg)
     }
 
+    /** A line from the app itself in the packet log (Settings → Advanced). */
+    fun note(summary: String) = log("APP", summary)
+
     private fun log(dir: String, summary: String, hex: String = "") {
         Log.i("OpenMemoProto", "[$dir] $summary ${if (hex.isNotEmpty()) "| $hex" else ""}")
         val entry = PacketLogEntry(timeFmt.format(Date()), dir, summary, hex)

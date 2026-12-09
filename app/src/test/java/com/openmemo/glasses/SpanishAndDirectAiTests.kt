@@ -124,4 +124,30 @@ class DirectAiParsingTest {
         assertEquals("es-MX", ReplySpeaker.languageFor("Listo", "auto"))
         assertEquals("en-US", ReplySpeaker.languageFor("The meeting is at five and you are late", "auto"))
     }
+
+    @Test
+    fun mirrorFindsTheMicButton() {
+        assertTrue(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Micrófono"))
+        assertTrue(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Use microphone"))
+        assertTrue(com.openmemo.glasses.service.AssistantMirror.isMicLabel("", "com.google.android.googlequicksearchbox:id/mic_button"))
+        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Abrir Gemini Live"))
+        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Detener micrófono"))
+        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Enviar"))
+    }
+
+    @Test
+    fun mirrorPicksDictationThenConversation() {
+        val m = com.openmemo.glasses.service.AssistantMirror
+        val hint = com.openmemo.glasses.service.ScreenText("", clickable = true, editable = true)
+        val chrome = com.openmemo.glasses.service.ScreenText("Gemini puede cometer errores", clickable = false, editable = false)
+        val answer = com.openmemo.glasses.service.ScreenText("Llamando a Majo por WhatsApp", clickable = false, editable = false)
+        val button = com.openmemo.glasses.service.ScreenText("Compartir respuesta", clickable = true, editable = false)
+        assertNull(m.pick(listOf(hint, chrome, button)))
+        assertEquals("Llamando a Majo por WhatsApp", m.pick(listOf(hint, chrome, answer, button)))
+        val typing = com.openmemo.glasses.service.ScreenText("márcale a Majo", clickable = true, editable = true)
+        assertEquals("\u201Cmárcale a Majo\u201D", m.pick(listOf(typing, answer)))
+        val long = "palabra ".repeat(100).trim()
+        val shown = m.tail(long, 240)
+        assertTrue(shown.length <= 240 && shown.startsWith("\u2026") && shown.endsWith("palabra"))
+    }
 }

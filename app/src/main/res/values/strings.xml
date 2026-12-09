@@ -2,5 +2,7 @@
     <string name="app_name">OpenMemo</string>
     <string name="notif_listener_label">OpenMemo Glasses Notifications</string>
     <string name="ring_remote_label">OpenMemo ring remote</string>
+    <string name="assistant_mirror_label">OpenMemo Gemini mirror</string>
+    <string name="assistant_mirror_description">When you open the phone\'s assistant (Gemini) from the glasses, OpenMemo taps its microphone button so it listens, and copies what Gemini shows to the lens. It reads the Google assistant\'s screen only, never other apps, and only after you opened it from the glasses.</string>
     <string name="ring_remote_description">Lets the buttons of your Bluetooth ring or remote run OpenMemo actions (music, volume, Ask AI, recording). OpenMemo only receives key presses from the remote you choose; it does not read your screen.</string>
 </resources>

@@ -302,6 +302,19 @@ private fun GlassesSettings(app: OpenMemoApp) {
                 )
             }
         }
+        RowDivider()
+        NavRow(
+            "Gemini on the lens",
+            if (com.openmemo.glasses.service.AssistantMirrorService.running) "On: Gemini listens right away and its text shows on the glasses"
+            else "Turn on \"OpenMemo Gemini mirror\" in Accessibility"
+        ) {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
         Text(
             "The glasses firmware has no per-gesture setting (single/double click); long press is handled by OpenMemo.",
             color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp)
