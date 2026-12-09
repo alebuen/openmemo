@@ -76,6 +76,8 @@ sealed class GlassesEvent {
     data class KwsTriggered(val rawPackage: DataPackage) : GlassesEvent()
     data class ShortcutPressed(val shortcutId: Int) : GlassesEvent()
     data class TeleprompterPageTurn(val delta: Int) : GlassesEvent()
+    /** 0x02/0x0C [card]: a temple click moved to another card of the glasses' own panel (seen in a packet log, firmware 1.0.4.x). */
+    object UserTap : GlassesEvent()
     /** 0x01/0x3C: the glasses' long recording ("Memo Memory") is actually running or not. */
     data class LongRecordingStatus(val on: Boolean) : GlassesEvent()
     /** 0x01/0x44: the user switched Memo Memory on or off on the glasses; answer with MemoProtocol.memoMemoryResult. */
@@ -617,6 +619,10 @@ class GlassesTransport(
                         _events.tryEmit(GlassesEvent.KwsTriggered(pkg))
                     }
                 }
+            }
+            MemoProtocol.SVC_DASHBOARD -> {
+                val isAckOnly = pkg.bodyFields.size == 1 && pkg.bodyFields[0].type == 0x06
+                if (pkg.commandId == 0x0C && !isAckOnly) _events.tryEmit(GlassesEvent.UserTap)
             }
             MemoProtocol.SVC_TELEPROMPTER -> {
                 if (pkg.commandId == 0x08 || pkg.commandId == 0x07) {

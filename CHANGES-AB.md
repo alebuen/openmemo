@@ -1,4 +1,4 @@
-# OpenMemo 0.6.0-ab: changes on top of upstream `main`
+# OpenMemo 0.6.1-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
 
@@ -6,6 +6,7 @@ Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed
 - Call notes: a phone call recorded through the glasses is transcribed, summarized (Claude), and what stays pending with that
   person is remembered. When that person calls or is called, the lens shows the pending list. The assistant also knows these notes
   ("¿qué quedó pendiente con Juan?"). Switch: Settings → AI service → Call notes.
+- 0.6.1: a single temple click while the assistant (in-app or Gemini) is listening, answering or showing text stops everything. Experimental: it relies on the packets a click sends (0x02/0x0C, or the teleprompter page turn while our text is up).
 - 0.6.0: fixes from a full review of the branch. A press or a newer question now really discards the answer in flight (before, it was still spoken and reopened the microphone); the microphone no longer reopens after a stop; a press while it is only listening cancels; a stop takes the text off the lens. The voice stops when the glasses come off, disconnect or lose their audio link, and nothing is spoken or listened to without them. A drafted reply is never confirmed by the automatic listening: it needs a press. Silence is not sent to the speech service, and a spoken question gives up after 20 to 30 s instead of minutes. OpenMemo's own status banners share one entry in the glasses' notification list. Gemini mirror: stricter microphone-button and text rules, updates in order, the session ends by itself, a press only closes Gemini when OpenMemo opened it. The app's own voice turns are no longer mistaken for a WhatsApp call.
 - 0.5.1: answers no longer pile up. A new question or a press cancels the request in flight and drops the answers still waiting to be shown, so nothing arrives minutes late.
 - 0.5.0: Gemini on the lens. With "OpenMemo Gemini mirror" on in Accessibility, the long press opens the phone's Gemini already listening and copies what it hears and answers to the glasses; a press while Gemini is open closes it. A press while the in-app AI is talking stops it, and one press no longer counts twice. Notifications now stay in the glasses' list (auto-dismiss off by default). Experimental: the mirror guesses Gemini's screen layout; the packet log shows lines starting with GEM.

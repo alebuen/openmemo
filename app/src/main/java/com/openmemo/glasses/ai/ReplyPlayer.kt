@@ -67,6 +67,9 @@ class ReplyPlayer(
     @Volatile private var playJob: Job? = null
 
     /** Drops every answer that waits or is being shown: only the newest question matters. */
+    /** True while our text page is (as far as we know) on the lens. */
+    fun showing(): Boolean = pageOpen
+
     fun clear(closeLens: Boolean = true) {
         synchronized(queue) { queue.clear() }
         playJob?.cancel()

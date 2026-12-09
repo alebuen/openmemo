@@ -235,6 +235,7 @@ class GlassesForegroundService : Service() {
                         handleGlassesLongPress(app)
                     }
                     is GlassesEvent.WearState -> if (!event.worn) app.assistant.silence()
+                    is GlassesEvent.UserTap, is GlassesEvent.TeleprompterPageTurn -> handleGlassesClick(app)
                     is GlassesEvent.ShortcutPressed -> handleShortcut(app, event.shortcutId)
                     is GlassesEvent.MemoMemoryRequest -> {
                         // Memo Memory switched on the glasses: run our all-day recording instead of the official cloud one.
@@ -279,6 +280,19 @@ class GlassesForegroundService : Service() {
     }
 
     @Volatile private var lastTriggerMs = 0L
+
+    /** A single temple click while the assistant (ours or Gemini) is doing something: stop it all, start nothing. */
+    private fun handleGlassesClick(app: OpenMemoApp) {
+        if (com.openmemo.glasses.ai.GlassesDisplayOwner.busyWith != null) return // the Prompter turns pages with clicks
+        val mirror = AssistantMirrorService.instance
+        val geminiOpen = mirror != null && AssistantMirror.sessionActive() && mirror.assistantOnScreen()
+        if (!geminiOpen && !app.assistant.isBusy()) return
+        Log.i("OpenMemoShortcut", "click while the assistant is busy: stop")
+        if (geminiOpen) mirror?.closeAssistant()
+        app.assistant.silence()
+        app.transport.sendNoWait(MemoProtocol.voiceAiClose())
+        lastTriggerMs = android.os.SystemClock.elapsedRealtime()
+    }
 
     private fun handleGlassesLongPress(app: OpenMemoApp) {
         // One press can arrive as two packets (0x0C/0x20 and 0x0E/0x0A): the second must not restart what the first stopped.

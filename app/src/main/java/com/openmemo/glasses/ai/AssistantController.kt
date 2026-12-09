@@ -115,6 +115,10 @@ class AssistantController(
     /** The glasses came off or disconnected: nothing may keep talking or listening on the phone. */
     fun silence() = endConversation(showOnGlasses = false)
 
+    /** Listening, waiting for an answer, talking, or with text on the lens: a click then means "stop". */
+    fun isBusy(): Boolean = conversationActive || speaker.isSpeaking() || askJob?.isActive == true ||
+        voice.state.value.phase == VoiceAiPhase.LISTENING || player.showing()
+
     private fun glassesConnected() = transport.status.value.state == com.openmemo.glasses.bluetooth.ConnectionState.CONNECTED
 
     /** True when the phone's sound goes to a Bluetooth device (the glasses), not to its own speaker. */
