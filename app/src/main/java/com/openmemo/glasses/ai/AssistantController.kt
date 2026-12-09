@@ -200,7 +200,8 @@ class AssistantController(
         val s = settingsStore.settings.value
         val who = if (s.aiBrain == AiBrain.GEMINI) "Gemini" else "Claude"
         player.workingChime()
-        player.showStatus(who, "Thinking…")
+        // What the speech recognizer understood, so a wrong answer can be told apart from a misheard question.
+        player.showStatus(who, "\u201C" + text.take(150) + "\u201D")
         val notifications = if (s.aiSeesNotifications) recentNotifications() else emptyList()
         runCatching { direct.ask(text, notificationContext(notifications)) }
             .onSuccess { answer ->

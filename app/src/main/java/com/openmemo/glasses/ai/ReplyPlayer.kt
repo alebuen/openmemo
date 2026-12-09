@@ -155,11 +155,24 @@ class ReplyPlayer(
         if (GlassesDisplayOwner.busyWith != null) {
             transport.showTextOnGlasses(text, title ?: "AI", useNotificationChannel = true)
         } else {
-            renderPage(title ?: "AI", text)
+            // A long answer doesn't fit one screen: show it screen by screen, at about the pace it is read aloud,
+            // and keep the last screen up for a while. (Before, only the first screen was ever shown.)
+            closeDisplayJob?.cancel()
+            val rtl = settingsStore.settings.value.visualRtlOrder
+            val pages = HebrewGlyphEngine.wrapAndShapeLines(text, PAGE_CHARS, rtl).chunked(PAGE_ROWS - FOCUS_BOX_FIRST_ROW)
+            transport.ensureGlyphsForText((title ?: "AI") + "\n" + text)
+            for ((index, page) in pages.withIndex()) {
+                renderLines(title ?: "AI", page)
+                if (index < pages.lastIndex) delay(pageHoldMs(page))
+            }
             scheduleCloseDisplay()
         }
         return true
     }
+
+    /** How long one screen stays before the next: about the time it takes to say it. */
+    private fun pageHoldMs(lines: List<String>): Long =
+        (lines.sumOf { it.length } * MS_PER_CHAR).coerceIn(MIN_PAGE_MS, MAX_PAGE_MS)
 
     /** One full screen on the glasses (teleprompter view, 8 rows x 36 chars), updated in place. */
     private suspend fun renderPage(title: String, text: String) {
@@ -167,8 +180,14 @@ class ReplyPlayer(
         // The teleprompter view always draws a bright focus box over rows 3..5 (firmware, can't be hidden),
         // so the content starts inside the box: title on row 0, rows 1-2 empty, text from row 3 (overflow to 6-7).
         val body = HebrewGlyphEngine.wrapAndShapeLines(text, PAGE_CHARS, rtl).take(PAGE_ROWS - FOCUS_BOX_FIRST_ROW)
-        val lines = listOf(HebrewGlyphEngine.shapeForGlasses(title, rtl), "", "") + body
         transport.ensureGlyphsForText(title + "\n" + text)
+        renderLines(title, body)
+    }
+
+    /** Puts [body] (already wrapped, at most one screen) under [title] on the glasses. */
+    private suspend fun renderLines(title: String, body: List<String>) {
+        val rtl = settingsStore.settings.value.visualRtlOrder
+        val lines = listOf(HebrewGlyphEngine.shapeForGlasses(title, rtl), "", "") + body
         val opening = !pageOpen
         if (opening) {
             pageOpen = true
@@ -256,6 +275,9 @@ class ReplyPlayer(
         const val TAG = "OpenMemoReplies"
         const val DISPLAY_HOLD_MS = 15_000L
         const val READ_HOLD_MS = 6_000L
+        const val MS_PER_CHAR = 70L
+        const val MIN_PAGE_MS = 3_500L
+        const val MAX_PAGE_MS = 14_000L
         const val CHANNEL_ID = "openmemo_ai_replies"
         const val PAGE_CHARS = 36
         const val PAGE_ROWS = 8
