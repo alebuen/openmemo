@@ -606,6 +606,13 @@ class GlassesTransport(
                         )
                     )
                     0x32 -> _events.tryEmit(GlassesEvent.StoredRecordingDone(f.firstOrNull()?.asUint8() ?: -1))
+                    // "Hi Memo": the glasses announce their wake word with 0x0E/0x0A [1] (and [2] when their own
+                    // assistant gives up); no 0x0C/0x20 follows. Seen in one packet log from a MemoMind One on
+                    // firmware 1.0.4.x, so it is tied to the "Glasses wake word" switch and can be turned off.
+                    0x0A -> if ((f.firstOrNull()?.asUint8() ?: 0) == 1 && settingsStore.settings.value.kwsWakeup) {
+                        log("SYS", "Wake word (0x0E/0x0A [1]) -> assistant")
+                        _events.tryEmit(GlassesEvent.KwsTriggered(pkg))
+                    }
                 }
             }
             MemoProtocol.SVC_TELEPROMPTER -> {

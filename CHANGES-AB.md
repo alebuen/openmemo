@@ -6,6 +6,7 @@ Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed
 - "Gemini" now asks Android for the phone's assistant the way the phone's own gesture does (0.2.0 opened the Google app's search).
 - Long-press dictation of replies is off by default, so a long press always opens the assistant.
 - The lens title says who answered: Claude or Gemini.
+- "Hi Memo" opens the assistant like a long press (experimental; switch: Settings → Glasses → Glasses wake word).
 - While the AI thinks, the lens shows what the speech recognizer understood.
 - Long answers are paged on the lens at about speaking pace instead of showing only the first screen.
 - Speech language "Spanish + English": the default. The phone's free recognizer switches where it supports it; a cloud provider detects the language per sentence.
