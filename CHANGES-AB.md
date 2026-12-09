@@ -1,0 +1,46 @@
+# OpenMemo 0.2.0-ab: changes on top of upstream `main`
+
+Status: **not compiled yet.** These edits were written and checked by reading the code and by re-running the
+pure logic in Python; the first real compile is the GitHub Actions build. Expect a round of fixes.
+
+## Spanish
+- Speech language: Spanish (Mexico) is the default; English stays selectable (Settings → AI service → Replies). Hebrew is removed from the menus.
+- Voice commands in Spanish: "graba la reunión", "deja de grabar", "siguiente", "canción anterior", "pausa", "pon música".
+- Transcription language: Spanish is the default; "Detect" still exists for mixed recordings.
+- Quick replies: Spanish defaults replace the Hebrew ones.
+- The Hebrew letter pack is no longer sent to the glasses on every connect; accented letters (á, ñ, ¿) are still sent on demand.
+- Teleprompter voice-follow uses the chosen speech language instead of always English.
+- Google Maps navigation: Spanish wording ("Gira a la derecha en…", "Da vuelta en U", "Mantente a la izquierda").
+- The app's own screens stay in English.
+
+## Claude / Gemini inside the app
+- Settings → AI service → Assistant → "Who answers": Claude, Gemini, or your own WebSocket service (the old behaviour).
+- Your API key is stored encrypted on the phone. Requests go only to api.anthropic.com or generativelanguage.googleapis.com.
+- Answers are shown on the lens and read aloud by the phone's text-to-speech (toggle).
+- Short conversation memory (about 10 minutes).
+- Default models: `claude-haiku-5-5`, `gemini-3.8-flash` (editable text fields).
+
+## WhatsApp and other messages
+- The in-app AI can see the last 3 hours of notifications (toggle): "¿qué me escribió Majo?", "resume mis mensajes".
+- "Contéstale que llego en 10": the AI drafts the reply, the lens shows it, and nothing is sent until you
+  long-press again and say "enviar" (or "cancelar"). The draft expires after 90 seconds.
+- Dictated replies (long-press within 45 s of a message) work as before; "descartar" / "cancelar" dismiss.
+
+## Commanding the phone with Gemini
+- Long-press and say "Gemini" (or set the long press to "Phone assistant") to open the phone's own assistant,
+  which can send messages, call, set timers and create events.
+- Needs: Gemini as the phone's default assistant, and "Display over other apps" allowed for OpenMemo
+  (Settings → Glasses → "Let OpenMemo open the phone assistant").
+- Untested on hardware: whether Gemini then listens through the glasses microphone depends on Android's audio routing.
+
+## Safer defaults
+- Recording uploads are off until you turn them on.
+- Encrypted connections only; plain `ws://` / `http://` is accepted only for a server on the phone itself.
+- Android backup of app data is off.
+- The CI build is no longer debuggable (app data can't be read over USB debugging; the hidden debug intents are off).
+
+## Not done yet
+- Relay on a laptop/server for tools such as Todoist: the WebSocket service option is kept for it.
+- A fixed signing key: every CI build is signed with a new throwaway key, so installing a newer build means
+  uninstalling the old one first (settings and keys are lost).
+- The Home screen still shows "Not configured" for the AI service when the in-app AI is used.

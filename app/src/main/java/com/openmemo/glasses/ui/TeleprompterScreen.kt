@@ -140,7 +140,8 @@ fun TeleprompterScreen(app: OpenMemoApp) {
             return@LaunchedEffect
         }
         if (!isLive) startGlassesDisplay(activeScript, clampedPage)
-        val lang = if (HebrewGlyphEngine.containsHebrew(activeScript.content)) "he-IL" else "en-US"
+        // Hebrew scripts are followed in Hebrew; anything else in the chosen speech language (Spanish or English).
+        val lang = if (HebrewGlyphEngine.containsHebrew(activeScript.content)) "he-IL" else settings.aiLanguage.takeIf { it != "he-IL" } ?: "en-US"
         val startWord = if (clampedPage == 0) 0 else lineWordEnds.getOrElse(clampedPage - 1) { 0 }
         app.teleprompterVoice.start(
             scriptText = activeScript.content,
@@ -282,7 +283,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
         }
 
         // 2. Scripts Library
-        SectionCard("Scripts Library (Hebrew & English)") {
+        SectionCard("Scripts Library") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -360,7 +361,7 @@ fun TeleprompterScreen(app: OpenMemoApp) {
                     OutlinedTextField(
                         value = body,
                         onValueChange = { body = it },
-                        label = { Text("Script text (Hebrew / English)") },
+                        label = { Text("Script text") },
                         minLines = 6,
                         maxLines = 12,
                         modifier = Modifier.fillMaxWidth()

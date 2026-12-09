@@ -7,18 +7,31 @@ package com.openmemo.glasses.ai
 enum class VoiceCommand(val label: String, val canonical: String, val phrases: List<String>) {
     START_MEETING("Start meeting recording", "record meeting", listOf(
         "record meeting", "record the meeting", "start recording", "start meeting", "record a meeting",
+        "graba la reunión", "graba la reunion", "grabar reunión", "grabar reunion", "graba la junta", "grabar junta",
+        "empieza a grabar", "inicia la grabación", "inicia la grabacion", "iniciar grabación", "iniciar grabacion",
         "הקלט פגישה", "תקליט פגישה", "התחל הקלטה", "תתחיל הקלטה", "תתחיל להקליט", "הקלטת פגישה")),
     STOP_MEETING("Stop meeting recording", "stop recording", listOf(
         "stop recording", "stop meeting", "end meeting", "end recording", "finish recording",
+        "deja de grabar", "detén la grabación", "deten la grabacion", "detener grabación", "detener grabacion",
+        "termina la grabación", "termina la grabacion", "terminar grabación", "terminar grabacion",
+        "termina la reunión", "termina la reunion", "termina la junta", "para la grabación", "para la grabacion",
         "עצור הקלטה", "תעצור הקלטה", "סיים הקלטה", "תסיים הקלטה", "הפסק הקלטה", "סיום פגישה", "סיים פגישה")),
     NEXT_SONG("Next song", "next song", listOf(
-        "next song", "next track", "skip song", "skip", "next", "שיר הבא", "הבא", "דלג", "נקסט", "סקיפ")),
+        "next song", "next track", "skip song", "skip", "next",
+        "siguiente canción", "siguiente cancion", "siguiente", "salta la canción", "salta la cancion", "cambia la canción", "cambia la cancion",
+        "שיר הבא", "הבא", "דלג", "נקסט", "סקיפ")),
     PREVIOUS_SONG("Previous song", "previous song", listOf(
-        "previous song", "previous track", "last song", "go back", "previous", "back", "שיר קודם", "הקודם", "אחורה", "פרוויוס", "בק")),
+        "previous song", "previous track", "last song", "go back", "previous", "back",
+        "canción anterior", "cancion anterior", "anterior", "regresa la canción", "regresa la cancion",
+        "שיר קודם", "הקודם", "אחורה", "פרוויוס", "בק")),
     PAUSE_MUSIC("Pause music", "pause music", listOf(
-        "pause music", "stop music", "pause", "stop", "השהה", "עצור מוזיקה", "עצור שיר", "עצור", "פוז", "סטופ")),
+        "pause music", "stop music", "pause", "stop",
+        "pausa la música", "pausa la musica", "pausa", "pausar", "detén la música", "deten la musica", "quita la música", "quita la musica",
+        "השהה", "עצור מוזיקה", "עצור שיר", "עצור", "פוז", "סטופ")),
     PLAY_MUSIC("Play music", "play music", listOf(
-        "play music", "resume music", "play", "resume", "continue", "נגן", "המשך לנגן", "המשך", "פליי", "ריזיום"));
+        "play music", "resume music", "play", "resume", "continue",
+        "pon música", "pon musica", "reproduce música", "reproduce musica", "reproducir", "reanuda la música", "reanuda la musica", "continúa", "continua",
+        "נגן", "המשך לנגן", "המשך", "פליי", "ריזיום"));
 
     val isMeeting get() = this == START_MEETING || this == STOP_MEETING
 }

@@ -29,21 +29,24 @@ object MapsNavigationParser {
     private const val ARRIVE = 46
     private const val FERRY = 55
 
-    /** Most specific phrases first. English + Hebrew Google Maps wording. */
+    /** Most specific phrases first. English + Spanish + Hebrew Google Maps wording. */
     private val MANEUVERS = listOf(
-        listOf("u-turn", "פרסה") to U_TURN,
-        listOf("arrive", "destination", "הגעת", "היעד") to ARRIVE,
-        listOf("ferry", "מעבורת") to FERRY,
-        listOf("slight left", "slightly left", "מעט שמאלה", "פנייה קלה שמאלה") to SLIGHT_LEFT,
-        listOf("slight right", "slightly right", "מעט ימינה", "פנייה קלה ימינה") to SLIGHT_RIGHT,
-        listOf("keep left", "stay left", "שמור על שמאל", "הישאר בשמאל", "המשך בשמאל") to KEEP_LEFT,
-        listOf("keep right", "stay right", "שמור על ימין", "הישאר בימין", "המשך בימין") to KEEP_RIGHT,
-        listOf("left", "שמאלה") to LEFT,
-        listOf("right", "ימינה") to RIGHT
+        listOf("u-turn", "vuelta en u ", "media vuelta", "cambio de sentido", "retorno", "פרסה") to U_TURN,
+        listOf("arrive", "destination", "llegarás", "llegaras", "llegaste", "has llegado", "tu destino", "el destino", "הגעת", "היעד") to ARRIVE,
+        listOf("ferry", "transbordador", "מעבורת") to FERRY,
+        listOf("slight left", "slightly left", "ligeramente a la izquierda", "levemente a la izquierda", "מעט שמאלה", "פנייה קלה שמאלה") to SLIGHT_LEFT,
+        listOf("slight right", "slightly right", "ligeramente a la derecha", "levemente a la derecha", "מעט ימינה", "פנייה קלה ימינה") to SLIGHT_RIGHT,
+        listOf("keep left", "stay left", "mantente a la izquierda", "mantén la izquierda", "manten la izquierda", "permanece a la izquierda",
+            "carril izquierdo", "שמור על שמאל", "הישאר בשמאל", "המשך בשמאל") to KEEP_LEFT,
+        listOf("keep right", "stay right", "mantente a la derecha", "mantén la derecha", "manten la derecha", "permanece a la derecha",
+            "carril derecho", "שמור על ימין", "הישאר בימין", "המשך בימין") to KEEP_RIGHT,
+        listOf("left", "izquierda", "שמאלה") to LEFT,
+        listOf("right", "derecha", "ימינה") to RIGHT
     )
 
     fun maneuverId(instruction: String): Int {
-        val text = instruction.lowercase()
+        // Trailing space so "vuelta en u " matches the U-turn but not "vuelta en una cuadra".
+        val text = instruction.lowercase() + " "
         return MANEUVERS.firstOrNull { (words, _) -> words.any { text.contains(it) } }?.second ?: STRAIGHT
     }
 
@@ -53,6 +56,8 @@ object MapsNavigationParser {
      */
     fun roadName(instruction: String): String {
         Regex("\\b(?:onto|toward|towards|on)\\s+(.+)$", RegexOption.IGNORE_CASE).find(instruction)?.let { return it.groupValues[1].trim() }
+        // "Gira a la derecha en Av. Reforma", "Continúa por Calle 5", "Toma la salida hacia Periférico" -> the road.
+        Regex("\\s(?:en|por|hacia)\\s+(?!la\\s+(?:derecha|izquierda)\\b)(.+)$", RegexOption.IGNORE_CASE).find(instruction)?.let { return it.groupValues[1].trim() }
         Regex("(?:^|\\s)[לב]?(רחוב|שדרות|דרך|כביש)\\s+(.+)$").find(instruction)?.let { return "${it.groupValues[1]} ${it.groupValues[2]}".trim() }
         return instruction
     }

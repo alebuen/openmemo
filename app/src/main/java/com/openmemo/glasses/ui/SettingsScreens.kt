@@ -61,6 +61,9 @@ import kotlinx.coroutines.Dispatchers
 import com.openmemo.glasses.data.AppTab
 import androidx.compose.runtime.key
 import com.openmemo.glasses.data.LongPressAction
+import com.openmemo.glasses.data.AiBrain
+import com.openmemo.glasses.service.PhoneAssistant
+import androidx.compose.ui.platform.LocalContext
 import com.openmemo.glasses.protocol.DataPackage
 import com.openmemo.glasses.protocol.MemoProtocol
 import kotlinx.coroutines.CoroutineScope
@@ -131,7 +134,7 @@ private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
         RowDivider()
         NavRow("App layout", "Tabs, order, start page", Icons.Default.ViewQuilt) { onOpen(SettingsPage.APP_LAYOUT) }
         RowDivider()
-        NavRow("Advanced", "Hebrew glyphs, packet log, protocol lab", Icons.Default.Build) { onOpen(SettingsPage.ADVANCED) }
+        NavRow("Advanced", "Accented letters, packet log, protocol lab", Icons.Default.Build) { onOpen(SettingsPage.ADVANCED) }
     }
 }
 
@@ -284,6 +287,21 @@ private fun GlassesSettings(app: OpenMemoApp) {
         ChoiceRow("Long press", LongPressAction.entries, s.longPressAction, label = { it.label }) { v ->
             app.settingsStore.update { it.copy(longPressAction = v) }
         }
+        RowDivider()
+        val context = LocalContext.current
+        NavRow(
+            "Let OpenMemo open the phone assistant",
+            if (PhoneAssistant.canLaunchFromBackground(context)) "Allowed" else "Needed for Gemini: allow \"Display over other apps\""
+        ) {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + context.packageName)
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
         Text(
             "The glasses firmware has no per-gesture setting (single/double click); long press is handled by OpenMemo.",
             color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp)
@@ -362,6 +380,20 @@ private fun AiServiceSettings(app: OpenMemoApp) {
     var key by remember { mutableStateOf("") }
     val hasKey = remember(link) { app.secretStore.aiApiKey.isNotEmpty() }
 
+    SectionLabel("Assistant")
+    GroupCard {
+        ChoiceRow("Who answers", AiBrain.entries, s.aiBrain, label = { it.label }) { v ->
+            app.settingsStore.update { it.copy(aiBrain = v) }
+        }
+        if (s.aiBrain != AiBrain.SERVICE) InAppAiSettings(app, s.aiBrain)
+        Text(
+            "Claude and Gemini answer straight from the phone with your own API key. To command the phone " +
+                "(send a WhatsApp, call, timers) say \"Gemini\" after the long press, or set the long press to Phone assistant in Settings → Glasses.",
+            color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp)
+        )
+    }
+
+    SectionLabel("My AI service (optional)")
     GroupCard {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -377,7 +409,8 @@ private fun AiServiceSettings(app: OpenMemoApp) {
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
-        val urlValid = url.isEmpty() || url.startsWith("wss://") || url.startsWith("ws://")
+        // Encrypted (wss) only; plain ws is accepted just for a server on this phone.
+        val urlValid = url.isEmpty() || url.startsWith("wss://") || url.startsWith("ws://127.0.0.1") || url.startsWith("ws://localhost")
         if (!urlValid) Text("Address must start with wss://", color = DangerRed, fontSize = 12.sp)
         Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             AiLinkChip(link.state)
@@ -394,8 +427,16 @@ private fun AiServiceSettings(app: OpenMemoApp) {
 
     SectionLabel("Replies")
     GroupCard {
-        ChoiceRow("Speech language", listOf("he-IL", "en-US"), s.aiLanguage, label = { if (it == "he-IL") "Hebrew" else "English" }) { v ->
+        ChoiceRow("Speech language", listOf("es-MX", "en-US"), s.aiLanguage,
+            label = { if (it == "es-MX") "Spanish (Mexico)" else "English" }) { v ->
             app.settingsStore.update { it.copy(aiLanguage = v) }
+        }
+        RowDivider()
+        SwitchRow("Read in-app AI answers aloud", s.aiSpeakReplies) { v -> app.settingsStore.update { it.copy(aiSpeakReplies = v) } }
+        RowDivider()
+        SwitchRow("Let the in-app AI read recent notifications", s.aiSeesNotifications,
+            subtitle = "For \"what did she write?\" and drafted replies. Their text is sent to Claude or Gemini with your question.") { v ->
+            app.settingsStore.update { it.copy(aiSeesNotifications = v) }
         }
         RowDivider()
         SwitchRow("Play voice replies in glasses", s.aiPlayVoice) { v -> app.settingsStore.update { it.copy(aiPlayVoice = v) } }
@@ -410,6 +451,40 @@ private fun AiServiceSettings(app: OpenMemoApp) {
     SpeechProviderSettings(app)
     SectionLabel("Voice commands")
     CommandMatcherSettings(app)
+}
+
+/** Model and API key of the in-app AI ([brain] is CLAUDE or GEMINI). The key is kept in SecretStore (Android Keystore). */
+@Composable
+private fun InAppAiSettings(app: OpenMemoApp, brain: AiBrain) {
+    val s by app.settingsStore.settings.collectAsState()
+    var savedTick by remember { mutableStateOf(0) }
+    var key by remember(brain) { mutableStateOf("") }
+    var model by remember(brain) { mutableStateOf(if (brain == AiBrain.CLAUDE) s.claudeModel else s.geminiModel) }
+    val hasKey = remember(brain, savedTick) { app.secretStore.llmApiKey(brain).isNotEmpty() }
+    RowDivider()
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = model, onValueChange = { model = it.trim() }, singleLine = true,
+        label = { Text(if (brain == AiBrain.CLAUDE) "Claude model" else "Gemini model") },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = key, onValueChange = { key = it }, singleLine = true,
+        label = { Text(if (hasKey) "API key (saved, type to replace)" else "API key") },
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (hasKey) "Key saved on this phone" else "No key yet", color = TextMuted, fontSize = 12.sp)
+        Spacer(Modifier.weight(1f))
+        Button(enabled = model.isNotBlank(), onClick = {
+            app.settingsStore.update { if (brain == AiBrain.CLAUDE) it.copy(claudeModel = model) else it.copy(geminiModel = model) }
+            if (key.isNotBlank()) app.secretStore.setLlmApiKey(brain, key)
+            key = ""
+            savedTick++
+        }) { Text("Save") }
+    }
 }
 
 /** OpenMemo doesn't ship EmbeddingGemma: Google requires each user to accept the Gemma terms and download it. */
@@ -610,8 +685,8 @@ private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Un
             app.settingsStore.update { it.copy(transcriptionEngine = v) }
         }
         RowDivider()
-        ChoiceRow("Language", listOf("he", "en", "auto"), s.transcriptionLanguage,
-            label = { when (it) { "he" -> "Hebrew"; "en" -> "English"; else -> "Detect" } }) { v ->
+        ChoiceRow("Language", listOf("es", "en", "auto"), s.transcriptionLanguage,
+            label = { when (it) { "es" -> "Spanish"; "en" -> "English"; else -> "Detect" } }) { v ->
             app.settingsStore.update { it.copy(transcriptionLanguage = v) }
         }
         if (s.transcriptionEngine == TranscriptionEngine.PHONE) {
@@ -696,7 +771,7 @@ private fun WhisperModelsScreen(app: OpenMemoApp) {
     val models by manager.models.collectAsState()
     val states by manager.states.collectAsState()
     Text(
-        "Whisper models run fully on the phone. Bigger models are more accurate (especially for Hebrew) but slower. " +
+        "Whisper models run fully on the phone. Bigger models are more accurate (especially for Spanish) but slower. " +
             "Downloads come from Hugging Face; use Wi-Fi.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
     )
@@ -791,9 +866,9 @@ private fun TabLayoutRow(app: OpenMemoApp, tab: AppTab, tabs: List<AppTab>) {
 private fun AdvancedSettings(app: OpenMemoApp) {
     val s by app.settingsStore.settings.collectAsState()
     val logs by app.transport.packetLogs.collectAsState()
-    SectionLabel("Hebrew on glasses")
+    SectionLabel("Accented letters on glasses")
     GroupCard {
-        SwitchRow("Upload Hebrew glyphs on connect", s.autoUploadHebrewGlyphs) { v -> app.settingsStore.update { it.copy(autoUploadHebrewGlyphs = v) } }
+        SwitchRow("Send letters the glasses lack (á, ñ, ¿) before showing text", s.autoUploadHebrewGlyphs) { v -> app.settingsStore.update { it.copy(autoUploadHebrewGlyphs = v) } }
         RowDivider()
         SwitchRow("Visual RTL shaping", s.visualRtlOrder) { v -> app.settingsStore.update { it.copy(visualRtlOrder = v) } }
     }

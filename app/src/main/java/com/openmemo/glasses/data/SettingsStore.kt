@@ -52,6 +52,13 @@ enum class CommandMatcher(val label: String) {
     GEMMA("EmbeddingGemma on the phone")
 }
 
+/** Who answers a spoken question: Claude or Gemini straight from the phone, or the user's own AI service. */
+enum class AiBrain(val label: String) {
+    CLAUDE("Claude (in the app)"),
+    GEMINI("Gemini (in the app)"),
+    SERVICE("My AI service (WebSocket)")
+}
+
 object AppSettingsDefaults {
     const val DEVICE_NAME = "MemoMind One"
 }
@@ -67,6 +74,7 @@ enum class TranscriptionEngine(val label: String) {
 enum class LongPressAction(val label: String) {
     ASK_AI("Ask AI (say \"record meeting\" to record)"),
     TOGGLE_MEETING("Start / stop meeting recording"),
+    PHONE_ASSISTANT("Phone assistant (Gemini): controls the phone"),
     DISMISS_NATIVE_UI("Dismiss native assistant"),
     NEXT_PAGE("Next page (Prompter)")
 }
@@ -139,12 +147,12 @@ data class AppSettings(
         "Give me 5 mins",
         "OK",
         "Thanks!",
-        "אני בדרך!",
-        "אחזור אליך תכף",
-        "אני בפגישה, שלח הודעה",
-        "עוד 5 דקות",
-        "מעולה, תודה!",
-        "סגור"
+        "¡Voy para allá!",
+        "Te marco en un momento",
+        "Estoy en una junta, mándame mensaje",
+        "Dame 5 minutos",
+        "Va, gracias",
+        "Sale"
     ),
 
     // Teleprompter
@@ -156,7 +164,7 @@ data class AppSettings(
     val teleVolumeKeyTurn: Boolean = true,
 
     // Voice AI (Custom User Server)
-    val aiLanguage: String = "he-IL",
+    val aiLanguage: String = "es-MX",
     val speechProvider: SpeechProvider = SpeechProvider.PHONE,
     /** Base address of an OpenAI-compatible server, e.g. https://host:8448 (tools/whisper-server). */
     val speechCustomUrl: String = "",
@@ -173,6 +181,14 @@ data class AppSettings(
 
     // Own AI service (docs/AI_SERVICE_PROTOCOL.md). The API key lives in SecretStore, not here.
     val aiServiceUrl: String = "",
+    /** Claude or Gemini answer from the phone with the user's API key (SecretStore); SERVICE uses [aiServiceUrl]. */
+    val aiBrain: AiBrain = AiBrain.CLAUDE,
+    val claudeModel: String = "claude-haiku-5-5",
+    val geminiModel: String = "gemini-3.8-flash",
+    /** Read in-app AI answers aloud with the phone's text-to-speech (heard in the glasses). */
+    val aiSpeakReplies: Boolean = true,
+    /** Let the in-app AI see recent notifications (who wrote what) so it can summarize them and draft replies. */
+    val aiSeesNotifications: Boolean = true,
     val aiPlayVoice: Boolean = true,
     val aiShowText: Boolean = true,
     val aiWorkingChime: Boolean = true,
@@ -186,14 +202,14 @@ data class AppSettings(
     val dailySummaryTime: String = "21:00",
     val uploadWifiOnly: Boolean = true,
     /** Off: recordings stay on the phone as raw audio and are never sent for transcription. */
-    val uploadRecordings: Boolean = true,
+    val uploadRecordings: Boolean = false,
     val transcriptionEngine: TranscriptionEngine = TranscriptionEngine.PHONE,
     val transcriptionModelId: String = "turbo",
     /** OPENAI, ELEVENLABS or CUSTOM; keys and the custom address are shared with Speech to text. */
     val transcriptionCloud: SpeechProvider = SpeechProvider.OPENAI,
     /** With the phone engine, recordings longer than this go to [transcriptionCloud]; 0 = never. */
     val cloudForLongerThanMin: Int = 0,
-    val transcriptionLanguage: String = "he",
+    val transcriptionLanguage: String = "es",
     val autoTranscribe: Boolean = true,
 
     // Device-level display (applied by the glasses to every screen)
@@ -295,7 +311,7 @@ class SettingsStore(context: Context) {
             teleLinesPerPage = prefs.getInt("tele_lines_page", d.teleLinesPerPage),
             teleWpm = prefs.getInt("tele_wpm", d.teleWpm),
             teleVolumeKeyTurn = prefs.getBoolean("tele_vol_turn", d.teleVolumeKeyTurn),
-            aiLanguage = prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage,
+            aiLanguage = (prefs.getString("ai_lang", d.aiLanguage) ?: d.aiLanguage).takeIf { it in setOf("es-MX", "en-US") } ?: d.aiLanguage,
             speechProvider = SpeechProvider.entries.firstOrNull { it.name == prefs.getString("stt_provider", null) } ?: d.speechProvider,
             speechCustomUrl = prefs.getString("stt_custom_url", d.speechCustomUrl) ?: d.speechCustomUrl,
             uploadRecordings = prefs.getBoolean("rec_upload", d.uploadRecordings),
@@ -317,6 +333,11 @@ class SettingsStore(context: Context) {
             } ?: d.tabs,
             startTab = AppTab.entries.firstOrNull { it.name == prefs.getString("start_tab_v1", null) } ?: d.startTab,
             aiServiceUrl = prefs.getString("ai_service_url_v1", d.aiServiceUrl) ?: d.aiServiceUrl,
+            aiBrain = AiBrain.entries.firstOrNull { it.name == prefs.getString("ai_brain_v1", null) } ?: d.aiBrain,
+            claudeModel = prefs.getString("ai_claude_model_v1", d.claudeModel) ?: d.claudeModel,
+            geminiModel = prefs.getString("ai_gemini_model_v1", d.geminiModel) ?: d.geminiModel,
+            aiSpeakReplies = prefs.getBoolean("ai_speak_replies_v1", d.aiSpeakReplies),
+            aiSeesNotifications = prefs.getBoolean("ai_sees_notifs_v1", d.aiSeesNotifications),
             aiPlayVoice = prefs.getBoolean("ai_play_voice_v1", d.aiPlayVoice),
             aiShowText = prefs.getBoolean("ai_show_text_v1", d.aiShowText),
             aiWorkingChime = prefs.getBoolean("ai_working_chime_v1", d.aiWorkingChime),
@@ -393,6 +414,11 @@ class SettingsStore(context: Context) {
             putBoolean("tab_day_offered", true)
             putString("start_tab_v1", s.startTab.name)
             putString("ai_service_url_v1", s.aiServiceUrl)
+            putString("ai_brain_v1", s.aiBrain.name)
+            putString("ai_claude_model_v1", s.claudeModel)
+            putString("ai_gemini_model_v1", s.geminiModel)
+            putBoolean("ai_speak_replies_v1", s.aiSpeakReplies)
+            putBoolean("ai_sees_notifs_v1", s.aiSeesNotifications)
             putBoolean("ai_play_voice_v1", s.aiPlayVoice)
             putBoolean("ai_show_text_v1", s.aiShowText)
             putBoolean("ai_working_chime_v1", s.aiWorkingChime)

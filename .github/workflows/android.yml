@@ -1,8 +1,9 @@
 name: Android
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "ab-**"]
     tags: ["v*"]
   pull_request:
 

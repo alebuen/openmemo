@@ -2,7 +2,11 @@ package com.openmemo.glasses.ai
 
 import android.util.Log
 import com.openmemo.glasses.bluetooth.GlassesTransport
+import com.openmemo.glasses.data.AiBrain
 import com.openmemo.glasses.data.CommandMatcher
+import com.openmemo.glasses.service.CapturedNotification
+import com.openmemo.glasses.service.NotificationBridge
+import com.openmemo.glasses.service.PhoneAssistant
 import com.openmemo.glasses.protocol.MemoProtocol
 import com.openmemo.glasses.data.SettingsStore
 import com.openmemo.glasses.plugins.Plugins
@@ -30,9 +34,19 @@ class AssistantController(
     private val recordings: RecordingManager,
     private val uploads: UploadQueue,
     private val commands: GemmaCommandClassifier,
-    private val transcriptions: com.openmemo.glasses.transcription.TranscriptionManager
+    private val transcriptions: com.openmemo.glasses.transcription.TranscriptionManager,
+    private val direct: DirectAi,
+    private val speaker: ReplySpeaker,
+    private val appContext: android.content.Context
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** A reply the in-app AI drafted, waiting for the user to say "enviar" / "send" or "cancelar" / "cancel". */
+    private data class PendingDraft(val target: CapturedNotification, val text: String, val atMs: Long)
+    @Volatile private var pendingDraft: PendingDraft? = null
+
+    /** True while a drafted reply waits for confirmation: the next long-press is the user's yes or no. */
+    fun hasPendingDraft(): Boolean = pendingDraft?.let { System.currentTimeMillis() - it.atMs < DRAFT_VALID_MS } == true
 
     init {
         client.onEvent = ::onServiceEvent
@@ -73,6 +87,11 @@ class AssistantController(
      */
     fun onUtterance(spoken: String) {
         scope.launch {
+            if (handleDraftConfirmation(spoken)) return@launch
+            if (PhoneAssistant.isWakePhrase(spoken)) {
+                openPhoneAssistant()
+                return@launch
+            }
             val settings = settingsStore.settings.value
             val useGemma = settings.commandMatcher == CommandMatcher.GEMMA && commands.isInstalled()
             val model: ((String) -> VoiceCommand?)? = if (useGemma) commands::classify else null
@@ -117,7 +136,110 @@ class AssistantController(
         }
     }
 
+    /** Opens the phone's own assistant (Gemini) so the user can command the phone. */
+    fun openPhoneAssistant() {
+        scope.launch {
+            transport.sendNoWait(MemoProtocol.voiceAiClose())
+            val allowed = PhoneAssistant.canLaunchFromBackground(appContext)
+            val opened = PhoneAssistant.launch(appContext)
+            if (!allowed || !opened) {
+                player.errorTone()
+                transport.showTextOnGlasses(
+                    "Allow \"Display over other apps\" for OpenMemo (Settings → Glasses) and set Gemini as the phone's assistant",
+                    "Assistant", useNotificationChannel = true
+                )
+            }
+        }
+    }
+
+    /** "enviar" / "send" sends the waiting draft, "cancelar" / "cancel" drops it. Anything else drops it and is handled normally. */
+    private suspend fun handleDraftConfirmation(spoken: String): Boolean {
+        val draft = pendingDraft ?: return false
+        pendingDraft = null
+        if (System.currentTimeMillis() - draft.atMs > DRAFT_VALID_MS) return false
+        val said = spoken.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
+        return when {
+            said in SEND_WORDS -> {
+                val ok = NotificationBridge.sendDirectReply(appContext, draft.target, draft.text)
+                if (ok) player.workingChime() else player.errorTone()
+                transport.showTextOnGlasses(
+                    if (ok) "Sent to ${draft.target.title}:\n${draft.text}" else "Could not send to ${draft.target.title}",
+                    "Reply", useNotificationChannel = true
+                )
+                true
+            }
+            said in CANCEL_WORDS -> {
+                transport.showTextOnGlasses("Reply discarded", "Reply", useNotificationChannel = true)
+                true
+            }
+            else -> false
+        }
+    }
+
+    /** Recent notifications as numbered lines for the in-app AI, and the same list to resolve a draft's number. */
+    private fun recentNotifications(): List<CapturedNotification> {
+        val since = System.currentTimeMillis() - NOTIFICATIONS_WINDOW_MS
+        return NotificationBridge.items.value
+            .filter { it.timestampMs >= since && it.packageName != appContext.packageName }
+            .take(MAX_NOTIFICATIONS)
+    }
+
+    private fun notificationContext(list: List<CapturedNotification>): String {
+        if (list.isEmpty()) return ""
+        val lines = list.mapIndexed { i, n ->
+            val body = n.fullText.ifBlank { n.summaryText }.replace('\n', ' ').take(280)
+            "${i + 1}. [${n.appName}] ${n.title}: $body" + (if (n.canReply && n.repliedText == null) " (can reply)" else "")
+        }
+        return "RECENT NOTIFICATIONS (newest first):\n" + lines.joinToString("\n")
+    }
+
+    /** Claude or Gemini from the phone: answer on the lens and aloud; a drafted reply waits for "enviar". */
+    private suspend fun askDirect(text: String) {
+        val clientId = "u-" + UUID.randomUUID()
+        inbox.add(InboxItem(clientId, InboxKind.USER, System.currentTimeMillis(), text, requestId = clientId, pending = true))
+        player.workingChime()
+        player.showStatus("AI", "Thinking…")
+        val s = settingsStore.settings.value
+        val notifications = if (s.aiSeesNotifications) recentNotifications() else emptyList()
+        runCatching { direct.ask(text, notificationContext(notifications)) }
+            .onSuccess { answer ->
+                val (shown, draft) = DirectAi.splitDraft(answer)
+                val replyable = notifications.filter { it.canReply && it.repliedText == null }
+                val target = draft?.let { d -> d.number?.let { notifications.getOrNull(it - 1) }?.takeIf { it in replyable } ?: replyable.firstOrNull() }
+                val display = when {
+                    draft == null -> shown
+                    target == null -> listOf(shown, draft.text).filter { it.isNotBlank() }.joinToString("\n")
+                    else -> {
+                        pendingDraft = PendingDraft(target, draft.text, System.currentTimeMillis())
+                        "To ${target.title}: ${draft.text}\nHold the button and say \"enviar\" or \"cancelar\""
+                    }
+                }
+                val now = System.currentTimeMillis()
+                inbox.update(clientId) { it.copy(pending = false, answeredAtMs = now) }
+                val reply = AiReply(
+                    seq = 0L, replyId = "d-" + UUID.randomUUID(), requestId = clientId, final = true, urgent = false,
+                    title = null, text = display, audioUrl = null, transcript = null, expiresAtMs = null
+                )
+                inbox.add(InboxItem(id = reply.replyId, kind = InboxKind.REPLY, timeMs = now, text = display, requestId = clientId))
+                player.enqueue(reply, late = false)
+                if (s.aiSpeakReplies) {
+                    val aloud = if (draft != null && target != null) "Para ${target.title}: ${draft.text}. ¿Enviar o cancelar?" else display
+                    speaker.speak(aloud, ReplySpeaker.languageFor(aloud, s.aiLanguage))
+                }
+            }
+            .onFailure { e ->
+                Log.w(TAG, "in-app AI failed: ${e.message}")
+                inbox.update(clientId) { it.copy(pending = false, progress = e.message) }
+                player.errorTone()
+                player.showStatus("AI", e.message ?: "AI request failed")
+            }
+    }
+
     private suspend fun ask(text: String, source: String) {
+        if (settingsStore.settings.value.aiBrain != AiBrain.SERVICE) {
+            askDirect(text)
+            return
+        }
         val clientId = "u-" + UUID.randomUUID()
         inbox.add(InboxItem(clientId, InboxKind.USER, System.currentTimeMillis(), text, pending = true))
         player.workingChime()
@@ -210,5 +332,13 @@ class AssistantController(
     private companion object {
         const val TAG = "OpenMemoAssistant"
         const val LATE_AFTER_MS = 10_000L
+        const val DRAFT_VALID_MS = 90_000L
+        const val NOTIFICATIONS_WINDOW_MS = 3 * 3600_000L
+        const val MAX_NOTIFICATIONS = 10
+        val SEND_WORDS = setOf(
+            "enviar", "envia", "envía", "envialo", "envíalo", "mandalo", "mándalo", "manda", "mandar", "si", "sí", "si enviar",
+            "sí enviar", "dale", "va", "sale", "send", "send it", "yes", "yes send it", "ok", "okay"
+        )
+        val CANCEL_WORDS = setOf("cancelar", "cancela", "cancelalo", "cancélalo", "no", "no enviar", "descartar", "descarta", "borrar", "cancel", "discard", "dismiss")
     }
 }

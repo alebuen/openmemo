@@ -272,11 +272,8 @@ class GlassesTransport(
                 lastError = ""
             )
 
-            // Query device status and preload Hebrew glyphs if enabled
+            // Query device status. Letters the glasses lack (á, ñ, ¿) are sent on demand before text is shown.
             sendNoWait(MemoProtocol.queryDeviceStatus())
-            if (settingsStore.settings.value.autoUploadHebrewGlyphs) {
-                uploadHebrewCorePack()
-            }
         }
     }
 

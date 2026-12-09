@@ -265,13 +265,18 @@ class GlassesForegroundService : Service() {
 
     private fun handleGlassesLongPress(app: OpenMemoApp) {
         val cfg = app.settingsStore.settings.value
+        // A reply drafted by the AI is waiting for "enviar" / "cancelar": this press answers that, it is not a dictated reply.
+        if (app.assistant.hasPendingDraft()) {
+            app.assistant.onGlassesTrigger()
+            return
+        }
         // If a replyable notification arrived recently, long-pressing temple triggers hands-free Voice Dictate Reply!
         val replyTarget = if (cfg.notifTempleVoiceReply) NotificationBridge.getRecentReplyTarget(45_000L) else null
         if (replyTarget != null) {
             app.voiceAi.startVoiceTurn(
                 fromGlassesButton = true,
                 promptHeader = "Reply: ${replyTarget.title.take(18)}",
-                listeningHint = "Speak reply to ${replyTarget.title} (or say 'dismiss')"
+                listeningHint = "Speak reply to ${replyTarget.title} (or say 'dismiss' / 'descartar')"
             ) { spoken ->
                 handleVoiceReplyTranscript(app, replyTarget, spoken)
             }
@@ -284,6 +289,7 @@ class GlassesForegroundService : Service() {
                 app.transport.sendNoWait(MemoProtocol.voiceAiClose())
                 app.assistant.toggleMeetingFromGlasses()
             }
+            LongPressAction.PHONE_ASSISTANT -> app.assistant.openPhoneAssistant()
             LongPressAction.DISMISS_NATIVE_UI -> {
                 app.transport.sendNoWait(MemoProtocol.voiceAiClose())
                 NotificationBridge.clearAllOnGlasses(app)
@@ -298,7 +304,7 @@ class GlassesForegroundService : Service() {
     private fun handleVoiceReplyTranscript(app: OpenMemoApp, target: CapturedNotification, rawSpoken: String) {
         val spoken = rawSpoken.trim()
         val lower = spoken.lowercase()
-        val isDismiss = lower in setOf("dismiss", "cancel", "close", "בטל", "סגור", "מחק")
+        val isDismiss = lower.trimEnd('.', '!') in setOf("dismiss", "cancel", "close", "descartar", "descarta", "cancelar", "cancela", "cerrar", "cierra", "ignorar", "בטל", "סגור", "מחק")
         if (isDismiss) {
             NotificationBridge.dismissNotification(app, target)
             scope.launch {
@@ -310,7 +316,7 @@ class GlassesForegroundService : Service() {
         }
         // A music or recording command ("next", "pause") is never sent as a reply: the person may not have
         // noticed that a message had just arrived and turned the long-press into a reply.
-        if (com.openmemo.glasses.ai.VoiceCommands.match(spoken) != null) {
+        if (com.openmemo.glasses.ai.VoiceCommands.match(spoken) != null || PhoneAssistant.isWakePhrase(spoken)) {
             Log.i("OpenMemoReply", "\"$spoken\" is a voice command, not a reply to ${target.title}")
             app.assistant.onUtterance(spoken)
             return

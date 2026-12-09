@@ -14,8 +14,8 @@ android {
         applicationId = "com.openmemo.glasses"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0-ab"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -34,6 +34,11 @@ android {
     listOf("debug", "release").forEach { sourceSets.getByName(it) { manifest.srcFile(pluginManifest) } }
 
     buildTypes {
+        // The APK built by CI is the debug variant (no release keystore): keep it installable but not debuggable,
+        // so the app's data (API keys, recordings) can't be read over USB debugging.
+        debug {
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

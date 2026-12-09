@@ -24,6 +24,12 @@ class SecretStore(context: Context) {
     fun setSpeechApiKey(provider: SpeechProvider, value: String) =
         prefs.edit().putString("stt_key_${provider.name}", value.trim()).apply()
 
+    /** API key for the in-app AI (one per provider: CLAUDE, GEMINI). */
+    fun llmApiKey(brain: AiBrain): String = prefs.getString("llm_key_${brain.name}", "").orEmpty()
+
+    fun setLlmApiKey(brain: AiBrain, value: String) =
+        prefs.edit().putString("llm_key_${brain.name}", value.trim()).apply()
+
     /** Sign-in with the user's own Google app (storage/OwnGoogleApp.kt): client secret and refresh token. */
     fun googleSecret(name: String): String = prefs.getString("google_$name", "").orEmpty()
 

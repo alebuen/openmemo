@@ -377,7 +377,7 @@ fun NotificationsScreen(app: OpenMemoApp) {
         }
 
         // 4. Quick Replies
-        SectionCard("Quick Reply Templates (English & Hebrew)") {
+        SectionCard("Quick Reply Templates") {
             OutlinedTextField(
                 value = quickRepliesDraft,
                 onValueChange = { quickRepliesDraft = it },

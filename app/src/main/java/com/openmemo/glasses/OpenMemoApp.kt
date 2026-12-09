@@ -103,7 +103,8 @@ class OpenMemoApp : Application() {
         }
         assistant = AssistantController(
             settingsStore, transport, voiceAi, aiClient, aiInbox,
-            ReplyPlayer(this, settingsStore, transport), recordings, uploads, commandClassifier, transcriptions
+            ReplyPlayer(this, settingsStore, transport), recordings, uploads, commandClassifier, transcriptions,
+            com.openmemo.glasses.ai.DirectAi(settingsStore, secretStore), com.openmemo.glasses.ai.ReplySpeaker(this), this
         )
         aiClient.restart()
         Plugins.all.forEach { it.start(this) }
