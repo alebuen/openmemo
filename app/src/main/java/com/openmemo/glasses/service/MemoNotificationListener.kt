@@ -338,6 +338,21 @@ class MemoNotificationListener : NotificationListenerService() {
 
             if (cfg.notifAutoDismissSec > 0) {
                 NotificationBridge.scheduleAutoDismiss(app, item.glassesId, cfg.notifAutoDismissSec)
+            } else {
+                // The pop-up alone does not stay in the glasses' Notifications card: send the card its list too.
+                val entries = NotificationBridge.items.value.take(8).map { n ->
+                    org.json.JSONObject().apply {
+                        put("id", n.glassesId)
+                        put("a", HebrewGlyphEngine.shapeForGlasses(n.appName, cfg.visualRtlOrder))
+                        put("type", 1)
+                        put("ts", n.timestampMs / 1000L)
+                        put("ti", HebrewGlyphEngine.shapeForGlasses(n.title.take(40), cfg.visualRtlOrder))
+                        put("c", HebrewGlyphEngine.shapeForGlasses(n.summaryText.take(80), cfg.visualRtlOrder))
+                        put("pkg_name", n.packageName)
+                        put("nd", 0)
+                    }
+                }
+                app.transport.sendAckTracked(MemoProtocol.setNotificationCard(entries), waitAck = false)
             }
         }
     }

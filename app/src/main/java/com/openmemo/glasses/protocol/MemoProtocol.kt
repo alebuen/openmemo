@@ -437,6 +437,17 @@ object MemoProtocol {
         )
     }
 
+    /**
+     * Fills the Notifications card of the glasses' panel (0x02 / 0x08, card 2) with [entries], newest first.
+     * EXPERIMENTAL: the same command with "[]" is known to empty that card, and the other cards (calendar 10,
+     * news 6) are filled this way; the fields a notification entry needs are a guess (pop-up fields + calendar fields).
+     */
+    fun setNotificationCard(entries: List<JSONObject>): DataPackage {
+        val arr = JSONArray()
+        entries.take(8).forEach { arr.put(it) }
+        return DataPackage(SVC_DASHBOARD, 0x08, listOf(TlvField.int8(2), TlvField.json(arr.toString())))
+    }
+
     /** Clear all floating/dashboard notifications on glasses (0x02 / 0x08: INT8(2) + JSON "[]"). */
     fun clearAllNotifications() = DataPackage(
         SVC_DASHBOARD,
