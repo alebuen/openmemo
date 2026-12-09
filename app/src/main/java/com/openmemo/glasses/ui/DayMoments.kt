@@ -221,7 +221,7 @@ fun MomentEditor(
     var important by remember { mutableStateOf(original.important) }
     var start by remember { mutableLongStateOf(original.startMs) }
     var end by remember { mutableLongStateOf(original.endMs) }
-    val canUpdateNotes = app.secretStore.speechApiKey(SpeechProvider.OPENAI).isNotEmpty() &&
+    val canUpdateNotes = app.secretStore.dayAiKey().isNotEmpty() &&
         app.dayTimeline.blocksOf(original.copy(startMs = start, endMs = end), day).isNotEmpty()
     fun edited() = original.copy(title = title.trim().ifEmpty { original.title }, people = people, details = details.trim(),
         important = important, startMs = start, endMs = end)

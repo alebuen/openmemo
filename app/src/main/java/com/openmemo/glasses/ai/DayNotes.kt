@@ -43,7 +43,7 @@ class DayNotes(private val recordings: RecordingManager, private val secrets: Se
     }
 
     private suspend fun process(dayId: String, block: String) {
-        val key = secrets.speechApiKey(SpeechProvider.OPENAI)
+        val key = secrets.dayAiKey()
         if (key.isEmpty()) return
         val day = recordings.recordings.value.firstOrNull { it.id == dayId } ?: return
         if (day.notes != null) {

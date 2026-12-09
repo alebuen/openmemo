@@ -157,7 +157,7 @@ fun DayScreen(app: OpenMemoApp) {
 
 /** Rewrites a moment's notes with what the user told about it; takes the AI's title if the user gave none. */
 private fun rewriteNotes(app: OpenMemoApp, day: Long, m: Moment) {
-    val key = app.secretStore.speechApiKey(SpeechProvider.OPENAI)
+    val key = app.secretStore.dayAiKey()
     val blocks = app.dayTimeline.blocksOf(m, day)
     if (key.isEmpty() || blocks.isEmpty()) return
     val result = runCatching {
@@ -222,7 +222,7 @@ private fun DayOverview(app: OpenMemoApp, meta: RecordingMeta?, moments: List<Mo
             val waiting = app.recordings.untranscribedParts(meta).size
             if (waiting > 0) Text("${parts - waiting} of $parts parts are text · $waiting waiting", color = WarnAmber, fontSize = 13.sp)
             txStatus[meta.id]?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
-            if (meta.notes == null && app.secretStore.speechApiKey(SpeechProvider.OPENAI).isEmpty())
+            if (meta.notes == null && app.secretStore.dayAiKey().isEmpty())
                 Text("Add your OpenAI key (Settings → Recordings) for notes", color = TextMuted, fontSize = 12.sp)
         }
     }
@@ -277,7 +277,7 @@ private fun formatHoursMinutes(ms: Long): String {
 /** The AI digest of the day: story, tasks, people met, and questions whose answers fill the gaps. */
 @Composable
 private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
-    if (!hasNotes || app.secretStore.speechApiKey(SpeechProvider.OPENAI).isEmpty()) return
+    if (!hasNotes || app.secretStore.dayAiKey().isEmpty()) return
     val st by remember(day) { app.dayDigests.state(day) }.collectAsState()
     androidx.compose.runtime.LaunchedEffect(day) { if (st.digest == null) app.dayDigests.refreshNow(day) }
     val d = st.digest

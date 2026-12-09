@@ -43,6 +43,7 @@ enum class SpeechProvider(val label: String) {
     ON_DEVICE("Phone on-device (free, offline)"),
     OPENAI("OpenAI"),
     ELEVENLABS("ElevenLabs"),
+    GEMINI("Gemini (Spanish + English)"),
     CUSTOM("Custom (OpenAI-compatible)")
 }
 
@@ -190,6 +191,8 @@ data class AppSettings(
     val aiSpeakReplies: Boolean = true,
     /** Let the in-app AI see recent notifications (who wrote what) so it can summarize them and draft replies. */
     val aiSeesNotifications: Boolean = true,
+    /** After each in-app AI answer, listen again without a button press; silence, a press or "gracias" ends it. */
+    val aiConversation: Boolean = true,
     val aiPlayVoice: Boolean = true,
     val aiShowText: Boolean = true,
     val aiWorkingChime: Boolean = true,
@@ -204,10 +207,10 @@ data class AppSettings(
     val uploadWifiOnly: Boolean = true,
     /** Off: recordings stay on the phone as raw audio and are never sent for transcription. */
     val uploadRecordings: Boolean = false,
-    val transcriptionEngine: TranscriptionEngine = TranscriptionEngine.PHONE,
+    val transcriptionEngine: TranscriptionEngine = TranscriptionEngine.CLOUD,
     val transcriptionModelId: String = "turbo",
     /** OPENAI, ELEVENLABS or CUSTOM; keys and the custom address are shared with Speech to text. */
-    val transcriptionCloud: SpeechProvider = SpeechProvider.OPENAI,
+    val transcriptionCloud: SpeechProvider = SpeechProvider.GEMINI,
     /** With the phone engine, recordings longer than this go to [transcriptionCloud]; 0 = never. */
     val cloudForLongerThanMin: Int = 0,
     val transcriptionLanguage: String = "auto",
@@ -339,6 +342,7 @@ class SettingsStore(context: Context) {
             geminiModel = prefs.getString("ai_gemini_model_v1", d.geminiModel) ?: d.geminiModel,
             aiSpeakReplies = prefs.getBoolean("ai_speak_replies_v1", d.aiSpeakReplies),
             aiSeesNotifications = prefs.getBoolean("ai_sees_notifs_v1", d.aiSeesNotifications),
+            aiConversation = prefs.getBoolean("ai_conversation_v1", d.aiConversation),
             aiPlayVoice = prefs.getBoolean("ai_play_voice_v1", d.aiPlayVoice),
             aiShowText = prefs.getBoolean("ai_show_text_v1", d.aiShowText),
             aiWorkingChime = prefs.getBoolean("ai_working_chime_v1", d.aiWorkingChime),
@@ -420,6 +424,7 @@ class SettingsStore(context: Context) {
             putString("ai_gemini_model_v1", s.geminiModel)
             putBoolean("ai_speak_replies_v1", s.aiSpeakReplies)
             putBoolean("ai_sees_notifs_v1", s.aiSeesNotifications)
+            putBoolean("ai_conversation_v1", s.aiConversation)
             putBoolean("ai_play_voice_v1", s.aiPlayVoice)
             putBoolean("ai_show_text_v1", s.aiShowText)
             putBoolean("ai_working_chime_v1", s.aiWorkingChime)

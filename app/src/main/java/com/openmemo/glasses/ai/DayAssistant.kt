@@ -129,7 +129,43 @@ object DayAssistant {
         else Digest.Question(o.getString("q"), o.optJSONArray("options")?.let { op -> (0 until op.length()).map { op.getString(it) } }.orEmpty())
     }
 
+    /** Model for notes and summaries when the key is a Claude key. */
+    const val CLAUDE_MODEL = "claude-sonnet-5-5"
+
+    fun isClaudeKey(apiKey: String) = apiKey.startsWith("sk-ant-")
+
+    /** The JSON object inside [text] (Claude may wrap it in a sentence or a code fence). */
+    fun jsonObjectIn(text: String): String {
+        val from = text.indexOf('{')
+        val to = text.lastIndexOf('}')
+        return if (from >= 0 && to > from) text.substring(from, to + 1) else text
+    }
+
+    private fun claudeChat(apiKey: String, instructions: String, content: String, json: Boolean): String {
+        val system = instructions +
+            (aboutMe.takeIf { it.isNotBlank() }?.let { "\n\nWhat you know about the user (use it for names, roles and context):\n$it" } ?: "") +
+            (if (json) "\n\nAnswer with one JSON object and nothing else." else "")
+        val body = JSONObject().put("model", CLAUDE_MODEL).put("max_tokens", 4096).put("system", system)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+        val request = Request.Builder()
+            .url("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", apiKey)
+            .header("anthropic-version", DirectAi.ANTHROPIC_VERSION)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                val reason = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
+                throw IOException("Claude HTTP ${res.code}" + (reason?.let { ": $it" } ?: ""))
+            }
+            val answer = DirectAi.textOfClaude(JSONObject(text)).trim()
+            return if (json) jsonObjectIn(answer) else answer
+        }
+    }
+
     private fun chat(apiKey: String, instructions: String, content: String, json: Boolean = false): String {
+        if (isClaudeKey(apiKey)) return claudeChat(apiKey, instructions, content, json)
         val body = JSONObject()
             .put("model", MODEL)
             .put("messages", JSONArray()

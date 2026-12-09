@@ -171,7 +171,7 @@ private fun TodayCard(app: OpenMemoApp, today: RecordingMeta?) {
             txStatus[today.id]?.let { Text(it, color = TextMuted, fontSize = 12.sp) }
             val notes = today.notes?.lines()?.filter { it.isNotBlank() }.orEmpty()
             when {
-                today.notes == null && app.secretStore.speechApiKey(com.openmemo.glasses.data.SpeechProvider.OPENAI).isEmpty() ->
+                today.notes == null && app.secretStore.dayAiKey().isEmpty() ->
                     Text("Add your OpenAI key (Settings → Recordings) to keep notes of what matters", color = TextMuted, fontSize = 12.sp)
                 today.notes == null -> Text("Making notes…", color = TextMuted, fontSize = 12.sp)
                 notes.isEmpty() -> Text("Nothing worth keeping so far", color = TextMuted, fontSize = 13.sp)
@@ -196,7 +196,7 @@ private fun DayQuestions(app: OpenMemoApp, meta: RecordingMeta, transcript: Stri
     var answer by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val key = app.secretStore.speechApiKey(com.openmemo.glasses.data.SpeechProvider.OPENAI)
+    val key = app.secretStore.dayAiKey()
     if (key.isEmpty()) {
         Text("Add your OpenAI key in Settings → Recordings to summarize and ask about this.", color = TextMuted, fontSize = 12.sp,
             modifier = Modifier.padding(top = 8.dp))

@@ -91,7 +91,7 @@ class DayDigests(
 
     private suspend fun refresh(dayStartMs: Long) = mutex.withLock {
         val id = DayTimeline.dayId(dayStartMs)
-        val key = secrets.speechApiKey(SpeechProvider.OPENAI)
+        val key = secrets.dayAiKey()
         val meta = recordings.recordings.value.firstOrNull { it.id == id }
         val notes = meta?.notes?.takeIf { it.isNotBlank() }
         if (meta == null || notes == null || key.isEmpty()) {

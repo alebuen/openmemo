@@ -19,10 +19,16 @@ class SecretStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_AI_API_KEY, value.trim()).apply()
 
     /** API key for a speech-to-text provider (one per provider, so switching keeps each key). */
-    fun speechApiKey(provider: SpeechProvider): String = prefs.getString("stt_key_${provider.name}", "").orEmpty()
+    fun speechApiKey(provider: SpeechProvider): String =
+        // Gemini has one key, whether it answers questions or transcribes audio.
+        if (provider == SpeechProvider.GEMINI) llmApiKey(AiBrain.GEMINI) else prefs.getString("stt_key_${provider.name}", "").orEmpty()
 
     fun setSpeechApiKey(provider: SpeechProvider, value: String) =
-        prefs.edit().putString("stt_key_${provider.name}", value.trim()).apply()
+        if (provider == SpeechProvider.GEMINI) setLlmApiKey(AiBrain.GEMINI, value)
+        else prefs.edit().putString("stt_key_${provider.name}", value.trim()).apply()
+
+    /** Key for notes and summaries of the day: the Claude key when there is one, otherwise the OpenAI key. */
+    fun dayAiKey(): String = llmApiKey(AiBrain.CLAUDE).ifEmpty { speechApiKey(SpeechProvider.OPENAI) }
 
     /** API key for the in-app AI (one per provider: CLAUDE, GEMINI). */
     fun llmApiKey(brain: AiBrain): String = prefs.getString("llm_key_${brain.name}", "").orEmpty()

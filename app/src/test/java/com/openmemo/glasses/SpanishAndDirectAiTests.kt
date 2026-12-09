@@ -39,6 +39,32 @@ class SpanishVoiceCommandsTest {
     }
 }
 
+class RecordingsAiTest {
+    @Test
+    fun geminiTranscriptionRequestCarriesTheAudioAndTheKeyInAHeader() {
+        val req = com.openmemo.glasses.ai.CloudSpeechToText.buildRequest(
+            com.openmemo.glasses.data.SpeechProvider.GEMINI, "", "k", "auto", byteArrayOf(1, 2, 3), fileName = "a.ogg", mime = "audio/ogg"
+        )
+        assertEquals("generativelanguage.googleapis.com", req.url.host)
+        assertTrue(req.url.encodedPath.endsWith(":generateContent"))
+        assertNull(req.url.queryParameter("key"))
+        assertEquals("k", req.header("x-goog-api-key"))
+        val body = okio.Buffer().also { req.body!!.writeTo(it) }.readUtf8()
+        val part = JSONObject(body).getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(1).getJSONObject("inline_data")
+        assertEquals("audio/ogg", part.getString("mime_type"))
+        assertEquals("AQID", part.getString("data"))
+        assertTrue(com.openmemo.glasses.ai.CloudSpeechToText.geminiPrompt("").contains("Spanish"))
+    }
+
+    @Test
+    fun summariesUseClaudeWhenTheKeyIsAClaudeKey() {
+        assertTrue(com.openmemo.glasses.ai.DayAssistant.isClaudeKey("sk-ant-usr-abc"))
+        assertFalse(com.openmemo.glasses.ai.DayAssistant.isClaudeKey("sk-proj-abc"))
+        assertEquals("{\"a\":1}", com.openmemo.glasses.ai.DayAssistant.jsonObjectIn("Here it is:\n```json\n{\"a\":1}\n```"))
+        assertEquals("no json", com.openmemo.glasses.ai.DayAssistant.jsonObjectIn("no json"))
+    }
+}
+
 class DirectAiParsingTest {
     @Test
     fun answerWithoutDraftIsShownAsIs() {

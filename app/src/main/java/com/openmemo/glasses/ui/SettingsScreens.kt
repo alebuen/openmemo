@@ -435,6 +435,11 @@ private fun AiServiceSettings(app: OpenMemoApp) {
         RowDivider()
         SwitchRow("Read in-app AI answers aloud", s.aiSpeakReplies) { v -> app.settingsStore.update { it.copy(aiSpeakReplies = v) } }
         RowDivider()
+        SwitchRow("Keep listening after each answer", s.aiConversation,
+            subtitle = "A conversation without pressing again. It ends when you stay quiet, long-press, or say \"gracias\".") { v ->
+            app.settingsStore.update { it.copy(aiConversation = v) }
+        }
+        RowDivider()
         SwitchRow("Let the in-app AI read recent notifications", s.aiSeesNotifications,
             subtitle = "For \"what did she write?\" and drafted replies. Their text is sent to Claude or Gemini with your question.") { v ->
             app.settingsStore.update { it.copy(aiSeesNotifications = v) }
@@ -708,7 +713,7 @@ private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Un
         }
         if (s.transcriptionEngine == TranscriptionEngine.CLOUD || s.cloudForLongerThanMin > 0) {
             RowDivider()
-            ChoiceRow("Cloud provider", listOf(SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS, SpeechProvider.CUSTOM), s.transcriptionCloud,
+            ChoiceRow("Cloud provider", listOf(SpeechProvider.GEMINI, SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS, SpeechProvider.CUSTOM), s.transcriptionCloud,
                 label = { it.label }, subtitle = if (s.transcriptionCloud == SpeechProvider.CUSTOM) "Server address: Settings → AI service → Speech to text" else null) { v ->
                 app.settingsStore.update { it.copy(transcriptionCloud = v) }
             }

@@ -275,7 +275,7 @@ class VoiceAiEngine(
         return when (s.speechProvider) {
             SpeechProvider.PHONE, SpeechProvider.ON_DEVICE -> false
             SpeechProvider.CUSTOM -> s.speechCustomUrl.isNotBlank()
-            SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS -> secretStore.speechApiKey(s.speechProvider).isNotEmpty()
+            SpeechProvider.OPENAI, SpeechProvider.ELEVENLABS, SpeechProvider.GEMINI -> secretStore.speechApiKey(s.speechProvider).isNotEmpty()
         }
     }
 

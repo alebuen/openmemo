@@ -45,6 +45,9 @@ class AssistantController(
     private data class PendingDraft(val target: CapturedNotification, val text: String, val atMs: Long)
     @Volatile private var pendingDraft: PendingDraft? = null
 
+    /** True from an answer being read aloud until the follow-up listening ends (conversation mode). */
+    @Volatile private var conversationActive = false
+
     /** True while a drafted reply waits for confirmation: the next long-press is the user's yes or no. */
     fun hasPendingDraft(): Boolean = pendingDraft?.let { System.currentTimeMillis() - it.atMs < DRAFT_VALID_MS } == true
 
@@ -66,11 +69,41 @@ class AssistantController(
 
     /** Glasses temple long-press / AI shortcut: listen for a question or a recording command. */
     fun onGlassesTrigger() {
+        // A press while the assistant is talking or waiting for the next sentence ends the conversation.
+        if (conversationActive) {
+            endConversation(showOnGlasses = true)
+            return
+        }
         scope.launch {
             recordings.pauseForListening()
             voice.startVoiceTurn(
                 fromGlassesButton = true,
                 onTurnEnd = { recordings.resumeAfterListening() }
+            ) { text -> onUtterance(text) }
+        }
+    }
+
+    private fun endConversation(showOnGlasses: Boolean) {
+        conversationActive = false
+        speaker.stop()
+        voice.stopListening()
+        if (showOnGlasses) scope.launch {
+            transport.sendNoWait(MemoProtocol.voiceAiClose())
+            transport.showTextOnGlasses("Conversation ended", "AI", useNotificationChannel = true)
+        }
+    }
+
+    /** Conversation mode: after an answer, listen again without a button press. Silence ends it. */
+    private fun listenForFollowUp() {
+        if (!conversationActive) return
+        scope.launch {
+            recordings.pauseForListening()
+            voice.startVoiceTurn(
+                fromGlassesButton = true,
+                onTurnEnd = {
+                    conversationActive = false
+                    recordings.resumeAfterListening()
+                }
             ) { text -> onUtterance(text) }
         }
     }
@@ -88,6 +121,13 @@ class AssistantController(
     fun onUtterance(spoken: String) {
         scope.launch {
             if (handleDraftConfirmation(spoken)) return@launch
+            val bare = spoken.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim().replace(Regex("\\s+"), " ")
+            if (bare in GOODBYE_WORDS) {
+                // "gracias", "adiós": nothing to ask, and no reason to keep listening.
+                endConversation(showOnGlasses = false)
+                transport.sendNoWait(MemoProtocol.voiceAiClose())
+                return@launch
+            }
             if (PhoneAssistant.isWakePhrase(spoken)) {
                 openPhoneAssistant()
                 return@launch
@@ -224,9 +264,16 @@ class AssistantController(
                 )
                 inbox.add(InboxItem(id = reply.replyId, kind = InboxKind.REPLY, timeMs = now, text = display, title = who, requestId = clientId))
                 player.enqueue(reply, late = false)
-                if (s.aiSpeakReplies) {
-                    val aloud = if (draft != null && target != null) "Para ${target.title}: ${draft.text}. ¿Enviar o cancelar?" else display
-                    speaker.speak(aloud, ReplySpeaker.languageFor(aloud, s.aiLanguage))
+                val aloud = if (draft != null && target != null) "Para ${target.title}: ${draft.text}. ¿Enviar o cancelar?" else display
+                // Conversation mode: once the answer has been said (or read, when the voice is off), listen again.
+                conversationActive = s.aiConversation
+                val speaking = s.aiSpeakReplies &&
+                    speaker.speak(aloud, ReplySpeaker.languageFor(aloud, s.aiLanguage), onDone = { listenForFollowUp() })
+                if (!speaking && s.aiConversation) {
+                    scope.launch {
+                        kotlinx.coroutines.delay((aloud.length * 70L).coerceIn(3_000L, 20_000L))
+                        listenForFollowUp()
+                    }
                 }
             }
             .onFailure { e ->
@@ -337,6 +384,10 @@ class AssistantController(
         const val DRAFT_VALID_MS = 90_000L
         const val NOTIFICATIONS_WINDOW_MS = 3 * 3600_000L
         const val MAX_NOTIFICATIONS = 10
+        val GOODBYE_WORDS = setOf(
+            "gracias", "muchas gracias", "adios", "adiós", "es todo", "eso es todo", "nada mas", "nada más",
+            "thanks", "thank you", "bye", "goodbye", "that s all", "thats all", "never mind", "nevermind"
+        )
         val SEND_WORDS = setOf(
             "enviar", "envia", "envía", "envialo", "envíalo", "mandalo", "mándalo", "manda", "mandar", "si", "sí", "si enviar",
             "sí enviar", "dale", "va", "sale", "send", "send it", "yes", "yes send it", "ok", "okay"

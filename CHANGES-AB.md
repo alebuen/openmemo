@@ -1,12 +1,19 @@
-# OpenMemo 0.2.1-ab: changes on top of upstream `main`
+# OpenMemo 0.3.0-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
+
+## 0.3.0-ab (not tested on hardware)
+- Recordings are transcribed by Gemini by default (Settings → Recordings → Transcription): Spanish and English in the same recording.
+  Uses the same Gemini key as the assistant. Untested: whether Gemini accepts the glasses' Ogg Opus audio as sent.
+- Gemini is also a choice for live speech-to-text (Settings → AI service → Speech to text), the reliable way to mix both languages when asking.
+- Notes and summaries of the day use Claude (claude-sonnet-5-5) when a Claude key is saved; the OpenAI key still works. "Ask my memory" on the My day tab still needs an OpenAI key.
+- Conversation mode: after an answer the assistant listens again. Silence, a long press or "gracias" ends it (Settings → AI service → Keep listening after each answer).
+- "Hi Memo" opens the assistant like a long press (experimental; Settings → Glasses → Glasses wake word).
 
 ## 0.2.1-ab
 - "Gemini" now asks Android for the phone's assistant the way the phone's own gesture does (0.2.0 opened the Google app's search).
 - Long-press dictation of replies is off by default, so a long press always opens the assistant.
 - The lens title says who answered: Claude or Gemini.
-- "Hi Memo" opens the assistant like a long press (experimental; switch: Settings → Glasses → Glasses wake word).
 - While the AI thinks, the lens shows what the speech recognizer understood.
 - Long answers are paged on the lens at about speaking pace instead of showing only the first screen.
 - Speech language "Spanish + English": the default. The phone's free recognizer switches where it supports it; a cloud provider detects the language per sentence.
