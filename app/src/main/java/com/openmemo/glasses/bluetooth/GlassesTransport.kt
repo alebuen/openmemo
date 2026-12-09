@@ -628,6 +628,11 @@ class GlassesTransport(
                 if (pkg.commandId == 0x08 || pkg.commandId == 0x07) {
                     val dir = pkg.bodyFields.firstOrNull()?.asUint8() ?: 1
                     _events.tryEmit(GlassesEvent.TeleprompterPageTurn(if (dir == 0) -1 else 1))
+                } else if (!(pkg.bodyFields.size == 1 && pkg.bodyFields[0].type == 0x06)) {
+                    // Anything else the glasses say about our text page on their own (not an ACK) is taken as a
+                    // temple click on it (pause / resume). A guess, to be confirmed with a packet log.
+                    log("SYS", "Teleprompter event 0x04/0x%02X -> click".format(pkg.commandId))
+                    _events.tryEmit(GlassesEvent.UserTap)
                 }
             }
             MemoProtocol.SVC_VOICE_AI -> {

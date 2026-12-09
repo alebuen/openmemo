@@ -207,8 +207,29 @@ class AssistantMirrorService : AccessibilityService() {
     fun closeAssistant() {
         AssistantMirror.end()
         lastShown = ""
-        performGlobalAction(GLOBAL_ACTION_BACK)
-        handler.postDelayed({ if (assistantOnScreen()) performGlobalAction(GLOBAL_ACTION_HOME) }, 450L)
+        // Take the sound away from the assistant: closing its window alone leaves it talking.
+        val audio = getSystemService(android.media.AudioManager::class.java)
+        val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN).build()
+        runCatching { audio?.requestAudioFocus(focus) }
+        handler.postDelayed({ runCatching { audio?.abandonAudioFocusRequest(focus) } }, 1_500L)
+        // Its own Close button when there is one, else Back; Home if it is still there.
+        var closeButton: AccessibilityNodeInfo? = null
+        fun find(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 40 || closeButton != null) return
+            val label = (node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() }).trim().lowercase()
+            if (label in CLOSE_LABELS) {
+                var target: AccessibilityNodeInfo? = node
+                while (target != null && !target.isClickable) target = target.parent
+                closeButton = target
+                if (closeButton != null) return
+            }
+            for (i in 0 until node.childCount) find(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
+        }
+        runCatching { assistantRoots().forEach { find(it, 0) } }
+        val clicked = closeButton?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        AssistantMirror.note?.invoke("GEM close: " + if (clicked) "Close button" else "Back")
+        if (!clicked) performGlobalAction(GLOBAL_ACTION_BACK)
+        handler.postDelayed({ if (assistantOnScreen()) performGlobalAction(GLOBAL_ACTION_HOME) }, 600L)
     }
 
     companion object {
@@ -216,6 +237,7 @@ class AssistantMirrorService : AccessibilityService() {
         private const val SETTLE_MS = 350L
         private const val MAX_WAIT_MS = 2_000L
         private const val MAX_NODES = 600
+        private val CLOSE_LABELS = setOf("close", "cerrar")
         /** Whether Android has the service switched on (Settings → Accessibility). */
         @Volatile var running = false
             private set
