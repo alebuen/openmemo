@@ -193,6 +193,8 @@ data class AppSettings(
     val aiSeesNotifications: Boolean = true,
     /** After each in-app AI answer, listen again without a button press; silence, a press or "gracias" ends it. */
     val aiConversation: Boolean = true,
+    /** Summarize recorded phone calls and show what is pending with a person when they call. */
+    val callNotes: Boolean = true,
     val aiPlayVoice: Boolean = true,
     val aiShowText: Boolean = true,
     val aiWorkingChime: Boolean = true,
@@ -343,6 +345,7 @@ class SettingsStore(context: Context) {
             aiSpeakReplies = prefs.getBoolean("ai_speak_replies_v1", d.aiSpeakReplies),
             aiSeesNotifications = prefs.getBoolean("ai_sees_notifs_v1", d.aiSeesNotifications),
             aiConversation = prefs.getBoolean("ai_conversation_v1", d.aiConversation),
+            callNotes = prefs.getBoolean("call_notes_v1", d.callNotes),
             aiPlayVoice = prefs.getBoolean("ai_play_voice_v1", d.aiPlayVoice),
             aiShowText = prefs.getBoolean("ai_show_text_v1", d.aiShowText),
             aiWorkingChime = prefs.getBoolean("ai_working_chime_v1", d.aiWorkingChime),
@@ -425,6 +428,7 @@ class SettingsStore(context: Context) {
             putBoolean("ai_speak_replies_v1", s.aiSpeakReplies)
             putBoolean("ai_sees_notifs_v1", s.aiSeesNotifications)
             putBoolean("ai_conversation_v1", s.aiConversation)
+            putBoolean("call_notes_v1", s.callNotes)
             putBoolean("ai_play_voice_v1", s.aiPlayVoice)
             putBoolean("ai_show_text_v1", s.aiShowText)
             putBoolean("ai_working_chime_v1", s.aiWorkingChime)

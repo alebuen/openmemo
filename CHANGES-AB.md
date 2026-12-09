@@ -1,6 +1,13 @@
-# OpenMemo 0.3.0-ab: changes on top of upstream `main`
+# OpenMemo 0.4.0-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
+
+## 0.4.0-ab (not tested on hardware)
+- Call notes: a phone call recorded through the glasses is transcribed, summarized (Claude), and what stays pending with that
+  person is remembered. When that person calls or is called, the lens shows the pending list. The assistant also knows these notes
+  ("¿qué quedó pendiente con Juan?"). Switch: Settings → AI service → Call notes.
+- Limits: only regular phone calls whose audio goes through the glasses are recorded (not WhatsApp calls); the person's name comes
+  from the phone's call notification; a call that is not recorded leaves no notes.
 
 ## 0.3.0-ab (not tested on hardware)
 - Recordings are transcribed by Gemini by default (Settings → Recordings → Transcription): Spanish and English in the same recording.

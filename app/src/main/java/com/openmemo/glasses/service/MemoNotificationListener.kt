@@ -177,6 +177,7 @@ class MemoNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        showPendingWithCaller(sbn)
         if (Plugins.all.any { it.onNotificationPosted(sbn) }) return
         capture(sbn, pushToGlasses = true)
     }
@@ -186,6 +187,18 @@ class MemoNotificationListener : NotificationListenerService() {
         if (Plugins.all.any { it.onNotificationRemoved(sbn) }) return
         NotificationBridge.news.forget(sbn.key)
         NotificationBridge.removeByKey(sbn.key)
+    }
+
+    /** A call notification (ringing, dialing or ongoing): remember who it is and show what is pending with them. */
+    private fun showPendingWithCaller(sbn: StatusBarNotification) {
+        val n = sbn.notification ?: return
+        if (n.category != Notification.CATEGORY_CALL) return
+        val app = application as? OpenMemoApp ?: return
+        val who = n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val text = runCatching { app.callMemory.onCallNotification(who) }.getOrNull() ?: return
+        scope.launch {
+            runCatching { app.transport.showTextOnGlasses(text, "Pendiente: $who", useNotificationChannel = true) }
+        }
     }
 
     private fun capture(sbn: StatusBarNotification, pushToGlasses: Boolean) {

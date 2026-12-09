@@ -45,6 +45,9 @@ class TranscriptionManager(
     private var cancelCurrent: AtomicBoolean? = null
     /** A Memo Memory part's text ("[HH:mm] …") was added to its day's transcript. */
     var onBlockAdded: ((dayId: String, block: String) -> Unit)? = null
+
+    /** A whole recording (meeting or call) got its transcript. Called on the transcription thread. */
+    var onRecordingTranscribed: ((meta: RecordingMeta, transcript: String) -> Unit)? = null
     /** CPU threads for Whisper (debug builds can change it to measure). */
     var threads = DEFAULT_THREADS
 
@@ -162,6 +165,8 @@ class TranscriptionManager(
                 if (cancel.get()) return setStatus(id, null)
                 recordings.attachTranscript(id, text.ifBlank { "(no speech found)" })
                 setStatus(id, null)
+                if (text.isNotBlank()) runCatching { onRecordingTranscribed?.invoke(meta, text) }
+                    .onFailure { Log.w(TAG, "$id after-transcript step failed: ${it.message}") }
                 Log.i(TAG, "$id transcribed (${if (useCloud) s.transcriptionCloud else s.transcriptionModelId}) in ${(System.currentTimeMillis() - started) / 1000}s")
             }
             .onFailure { e ->

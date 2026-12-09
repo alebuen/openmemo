@@ -57,6 +57,7 @@ class OpenMemoApp : Application() {
         private set
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
+    lateinit var callMemory: com.openmemo.glasses.ai.CallMemory
     lateinit var assistant: AssistantController
         private set
 
@@ -96,6 +97,10 @@ class OpenMemoApp : Application() {
         dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline, aboutMe)
         dayNotes.onNotesChanged = dayDigests::onNotesChanged
         transcriptions.onBlockAdded = dayNotes::onBlock
+        callMemory = com.openmemo.glasses.ai.CallMemory(dataRoot, settingsStore, secretStore, recordings)
+        transcriptions.onRecordingTranscribed = { meta, transcript ->
+            if (meta.kind == com.openmemo.glasses.service.RecordingKind.CALL) callMemory.onCallTranscribed(meta, transcript)
+        }
         dayNotes.backfill()
         transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
@@ -106,6 +111,7 @@ class OpenMemoApp : Application() {
             ReplyPlayer(this, settingsStore, transport), recordings, uploads, commandClassifier, transcriptions,
             com.openmemo.glasses.ai.DirectAi(settingsStore, secretStore), com.openmemo.glasses.ai.ReplySpeaker(this), this
         )
+        assistant.extraContext = { callMemory.contextText() }
         aiClient.restart()
         Plugins.all.forEach { it.start(this) }
         // The glasses buttons are handled by this service; start it whenever the process starts

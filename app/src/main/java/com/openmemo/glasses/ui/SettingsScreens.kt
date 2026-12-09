@@ -435,6 +435,11 @@ private fun AiServiceSettings(app: OpenMemoApp) {
         RowDivider()
         SwitchRow("Read in-app AI answers aloud", s.aiSpeakReplies) { v -> app.settingsStore.update { it.copy(aiSpeakReplies = v) } }
         RowDivider()
+        SwitchRow("Call notes", s.callNotes,
+            subtitle = "Summarize recorded phone calls and show on the lens what is pending with a person when they call") { v ->
+            app.settingsStore.update { it.copy(callNotes = v) }
+        }
+        RowDivider()
         SwitchRow("Keep listening after each answer", s.aiConversation,
             subtitle = "A conversation without pressing again. It ends when you stay quiet, long-press, or say \"gracias\".") { v ->
             app.settingsStore.update { it.copy(aiConversation = v) }

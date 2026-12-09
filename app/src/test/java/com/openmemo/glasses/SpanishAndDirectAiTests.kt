@@ -65,6 +65,25 @@ class RecordingsAiTest {
     }
 }
 
+class CallMemoryTest {
+    @Test
+    fun sameContactWhateverTheSpelling() {
+        assertEquals(com.openmemo.glasses.ai.CallMemory.keyOf("José  Pérez"), com.openmemo.glasses.ai.CallMemory.keyOf("jose perez"))
+        assertEquals("5547133605", com.openmemo.glasses.ai.CallMemory.keyOf("+52 55 4713 3605"))
+    }
+
+    @Test
+    fun callNotesAreReadFromTheAiAnswer() {
+        val notes = com.openmemo.glasses.ai.DayAssistant.parseCallNotes(
+            "```json\n{\"summary\":\"Quedaron de verse el jueves.\",\"pending\":[\"Mandar cotización\",\" \",\"Confirmar hora\"]}\n```"
+        )
+        assertEquals("Quedaron de verse el jueves.", notes.summary)
+        assertEquals(listOf("Mandar cotización", "Confirmar hora"), notes.pending)
+        val lens = com.openmemo.glasses.ai.CallMemory.lensText(com.openmemo.glasses.ai.CallContact("Ana", 0L, "", notes.pending))
+        assertEquals("• Mandar cotización\n• Confirmar hora", lens)
+    }
+}
+
 class DirectAiParsingTest {
     @Test
     fun answerWithoutDraftIsShownAsIs() {

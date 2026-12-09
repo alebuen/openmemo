@@ -45,6 +45,9 @@ class AssistantController(
     private data class PendingDraft(val target: CapturedNotification, val text: String, val atMs: Long)
     @Volatile private var pendingDraft: PendingDraft? = null
 
+    /** More for the in-app AI to know (for example the notes of recent phone calls). */
+    var extraContext: () -> String = { "" }
+
     /** True from an answer being read aloud until the follow-up listening ends (conversation mode). */
     @Volatile private var conversationActive = false
 
@@ -243,7 +246,9 @@ class AssistantController(
         // What the speech recognizer understood, so a wrong answer can be told apart from a misheard question.
         player.showStatus(who, "\u201C" + text.take(150) + "\u201D")
         val notifications = if (s.aiSeesNotifications) recentNotifications() else emptyList()
-        runCatching { direct.ask(text, notificationContext(notifications)) }
+        val context = listOf(notificationContext(notifications), runCatching { extraContext() }.getOrDefault(""))
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+        runCatching { direct.ask(text, context) }
             .onSuccess { answer ->
                 val (shown, draft) = DirectAi.splitDraft(answer)
                 val replyable = notifications.filter { it.canReply && it.repliedText == null }

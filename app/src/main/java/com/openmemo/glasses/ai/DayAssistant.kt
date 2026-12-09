@@ -129,6 +129,35 @@ object DayAssistant {
         else Digest.Question(o.getString("q"), o.optJSONArray("options")?.let { op -> (0 until op.length()).map { op.getString(it) } }.orEmpty())
     }
 
+    /** Summary of one phone call and everything still pending with that person afterwards. */
+    data class CallNotes(val summary: String, val pending: List<String>)
+
+    private const val CALL_INSTRUCTIONS =
+        "You write the user's notes about a phone call from its automatic transcript (it has recognition errors and " +
+            "no speaker labels; both sides are mixed). Write in the language of the call (Spanish from Mexico, English, or " +
+            "both as spoken). Answer with a JSON object: \"summary\" (two or three short sentences: what the call was about " +
+            "and what was agreed) and \"pending\" (a list of short lines, each one thing that is still open with this person " +
+            "after the call: something the user owes them, they owe the user, or a follow-up with its date if one was said). " +
+            "You are given what was pending before the call: keep the items the call did not settle, drop the settled ones, " +
+            "add the new ones. At most six items, each under 70 characters. Use an empty list when nothing is open. " +
+            "Never invent commitments that were not said."
+
+    fun callNotes(apiKey: String, who: String, pendingBefore: List<String>, transcript: String): CallNotes {
+        val content = "Call with: $who\n\nPending with them before this call:\n" +
+            (if (pendingBefore.isEmpty()) "(nothing)" else pendingBefore.joinToString("\n") { "- $it" }) +
+            "\n\nTranscript:\n$transcript"
+        return parseCallNotes(chat(apiKey, CALL_INSTRUCTIONS, content, json = true))
+    }
+
+    fun parseCallNotes(json: String): CallNotes {
+        val o = JSONObject(jsonObjectIn(json))
+        val arr = o.optJSONArray("pending") ?: JSONArray()
+        return CallNotes(
+            o.optString("summary").trim(),
+            (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotEmpty() }.take(6)
+        )
+    }
+
     /** Model for notes and summaries when the key is a Claude key. */
     const val CLAUDE_MODEL = "claude-sonnet-5-5"
 
