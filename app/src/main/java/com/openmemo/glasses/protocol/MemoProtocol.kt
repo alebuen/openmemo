@@ -410,15 +410,22 @@ object MemoProtocol {
      *   TLV[0]: INT8 (1 = show, 0 = dismiss)
      *   TLV[1]: JSON {"id", "a": appName, "type": 1, "ts": unixSec, "c": content, "ti": title, "pkg_name": pkg, "nd": 0}
      */
+    /** Seconds as the glasses expect them in a notification: local wall-clock time. */
+    fun localSeconds(nowMs: Long = System.currentTimeMillis()): Long =
+        (nowMs + java.util.TimeZone.getDefault().getOffset(nowMs)) / 1000L
+
     fun sendNotification(
         id: Int,
         appName: String,
         title: String,
         content: String,
         packageName: String,
-        type: Int = 1,
-        timestampSeconds: Long = System.currentTimeMillis() / 1000L,
-        action: Int = 1
+        // MemoMind's published protocol (GlassSDK/docs/DEVICE_BUSINESS_PROTOCOL.md): type 0 = App notification,
+        // 1 = "simulated" (a preview: it pops up but is not kept in the Notifications card), 2 = schedule.
+        type: Int = 0,
+        // "Wall-clock seconds adjusted by the zone offset", not UTC.
+        timestampSeconds: Long = localSeconds(),
+        action: Int = 1 // the first INT8 is the style: 1 detailed, 2 compact
     ): DataPackage {
         val json = JSONObject().apply {
             put("id", id)
@@ -428,7 +435,7 @@ object MemoProtocol {
             put("c", content)
             put("ti", title)
             put("pkg_name", packageName)
-            put("nd", 0)
+            put("nd", 0) // not in the published protocol; the official app sends it
         }
         return DataPackage(
             SVC_NOTIFICATION,

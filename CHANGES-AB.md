@@ -1,4 +1,4 @@
-# OpenMemo 0.6.4-ab: changes on top of upstream `main`
+# OpenMemo 0.6.5-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
 
@@ -6,6 +6,7 @@ Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed
 - Call notes: a phone call recorded through the glasses is transcribed, summarized (Claude), and what stays pending with that
   person is remembered. When that person calls or is called, the lens shows the pending list. The assistant also knows these notes
   ("¿qué quedó pendiente con Juan?"). Switch: Settings → AI service → Call notes.
+- 0.6.5: notifications follow MemoMind's published protocol (github.com/memomind-open/plugin-open-platform): they are sent as App notifications (type 0) with local-time seconds. Until now they went out as type 1, which the protocol calls "simulated"; that is the likely reason they popped up but never stayed in the Notifications card.
 - 0.6.4: Settings → Advanced → "Glasses settings" reads the glasses' own settings into the packet log (to see their notification auto-clear time, a setting found in the official app).
 - 0.6.3: closing Gemini from the glasses presses its own Close button and takes the sound away from it, so it stops talking. Any event the glasses send about our text page counts as a click (stop). The automatic list push of 0.6.2 is gone (it did not fill the card); Settings → Advanced has a "Notification card test" with seven variants to find the format the glasses accept.
 - 0.6.2: after each notification the glasses' Notifications card also gets the list of the latest ones (experimental: the pop-up alone did not stay in the card; the entry format is a guess).

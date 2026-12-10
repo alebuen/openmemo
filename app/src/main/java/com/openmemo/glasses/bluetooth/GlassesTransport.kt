@@ -519,7 +519,8 @@ class GlassesTransport(
                     appName = shapedTitle,
                     title = "", // the glasses print "appName title" as the header: show the name once
                     content = shapedText,
-                    packageName = "com.openmemo.glasses"
+                    packageName = "com.openmemo.glasses",
+                    type = 1 // "simulated": a banner that pops up without staying in the Notifications card
                 ),
                 waitAck = false
             )

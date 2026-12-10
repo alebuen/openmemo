@@ -14,8 +14,8 @@ android {
         applicationId = "com.openmemo.glasses"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.6.4-ab"
+        versionCode = 15
+        versionName = "0.6.5-ab"
         ndk { abiFilters += "arm64-v8a" }
     }
 
