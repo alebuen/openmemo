@@ -36,8 +36,25 @@ class NavigationBridge(
         if (!value) stopOnGlasses()
     }
 
+    private val _glance = MutableStateFlow(prefs.getBoolean("glance", true))
+    /**
+     * "Only around turns": the navigation screen opens for a new instruction and when a turn is near, then closes,
+     * so the lens goes dark in between and the glasses' own panel (messages) is reachable. Off: always on screen.
+     */
+    val glance: StateFlow<Boolean> = _glance.asStateFlow()
+
+    fun setGlance(value: Boolean) {
+        _glance.value = value
+        prefs.edit().putBoolean("glance", value).apply()
+        if (!value) reopenOnGlasses()
+    }
+
+    @Volatile private var seenInstruction = ""
+    @Volatile private var seenPicId = -1
+    @Volatile private var hideAtMs = 0L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var started = false
+    @Volatile private var started = false
     private var lastPicId = -1
     private var lastInstruction = ""
 
@@ -98,6 +115,21 @@ class NavigationBridge(
         _current.value = hud
         if (!force && !_enabled.value) return
         if (transport.status.value.state != ConnectionState.CONNECTED) return
+        val glance = _glance.value
+        val near = metersOf(hud.distanceToNext)?.let { it <= NEAR_METERS } ?: false
+        val worthShowing = force || !glance || near || hud.instruction != seenInstruction || hud.picId != seenPicId
+        seenInstruction = hud.instruction
+        seenPicId = hud.picId
+        // Between turns the screen stays closed; it reopens by itself for the next one (also after the user left it).
+        if (!worthShowing && !started) return
+        if (worthShowing && glance) {
+            val until = System.currentTimeMillis() + GLANCE_HOLD_MS
+            hideAtMs = until
+            scope.launch {
+                delay(GLANCE_HOLD_MS + 200L)
+                if (_glance.value && hideAtMs == until) stopOnGlasses()
+            }
+        }
         scope.launch {
             if (!started) {
                 started = true
@@ -129,9 +161,29 @@ class NavigationBridge(
         transport.sendNoWait(MemoProtocol.naviStop())
     }
 
-    private companion object {
-        const val TAG = "OpenMemoNav"
+    companion object {
+        private const val TAG = "OpenMemoNav"
+        /** A turn this close keeps the screen up until it is done. */
+        const val NEAR_METERS = 300
+        /** How long the screen stays up after the last reason to show it. */
+        const val GLANCE_HOLD_MS = 15_000L
+
+        /** "300 m", "2.4km", "0.5 mi", "400 ft", "1,2 km" → metres; null when it is not a distance. */
+        fun metersOf(text: String): Int? {
+            val m = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*(km|m|mi|ft|yd|pies|millas?)\\b", RegexOption.IGNORE_CASE).find(text.trim()) ?: return null
+            val value = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val perUnit = when (m.groupValues[2].lowercase()) {
+                "km" -> 1000.0
+                "m" -> 1.0
+                "mi", "milla", "millas" -> 1609.3
+                "ft", "pies" -> 0.3048
+                "yd" -> 0.9144
+                else -> return null
+            }
+            return (value * perUnit).toInt()
+        }
+
         // Notification.EXTRA_SHORT_CRITICAL_TEXT (API 36) - the distance chip on promoted navigation notifications.
-        const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+        private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
     }
 }

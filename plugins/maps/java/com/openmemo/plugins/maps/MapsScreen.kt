@@ -40,6 +40,11 @@ fun MapsScreen(app: OpenMemoApp) {
                 "Show directions on glasses", enabled,
                 subtitle = "Start navigation in Google Maps; turns appear on the glasses"
             ) { v -> bridge.setEnabled(v) }
+            val glance by bridge.glance.collectAsState()
+            SwitchRow(
+                "Only around turns", glance,
+                subtitle = "The lens shows each new instruction and the last 300 m before a turn, then goes dark so you can see your messages. Off: directions stay on screen."
+            ) { v -> bridge.setGlance(v) }
         }
         GroupCard {
             val h = hud

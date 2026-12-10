@@ -21,4 +21,14 @@ class SpanishNavigationTests {
         assertEquals("Periférico Sur", MapsNavigationParser.roadName("Continúa por Periférico Sur"))
         assertEquals("Gira a la derecha", MapsNavigationParser.roadName("Gira a la derecha"))
     }
+
+    @Test
+    fun distanceToTheTurnInMetres() {
+        assertEquals(300, NavigationBridge.metersOf("300m"))
+        assertEquals(2400, NavigationBridge.metersOf("2.4km"))
+        assertEquals(1200, NavigationBridge.metersOf("1,2 km"))
+        assertEquals(804, NavigationBridge.metersOf("0.5 mi"))
+        assertEquals(121, NavigationBridge.metersOf("400 ft"))
+        assertEquals(null, NavigationBridge.metersOf(""))
+    }
 }
