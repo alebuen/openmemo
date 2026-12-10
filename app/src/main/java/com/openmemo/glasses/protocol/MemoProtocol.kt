@@ -455,41 +455,6 @@ object MemoProtocol {
         return DataPackage(SVC_DASHBOARD, 0x08, listOf(TlvField.int8(2), TlvField.json(arr.toString())))
     }
 
-    /** Ways to try to get an entry into the glasses' Notifications card (Settings → Advanced); nobody knows yet which one works. */
-    val NOTIFICATION_TESTS = listOf("A", "B", "C", "D", "E", "F", "G")
-
-    fun notificationTest(letter: String): DataPackage {
-        val now = System.currentTimeMillis() / 1000L
-        val id = 9000 + letter[0].code
-        fun popup(type: Int, nd: Int, action: Int) = DataPackage(
-            SVC_NOTIFICATION, 0x01,
-            listOf(
-                TlvField.int8(action),
-                TlvField.json(
-                    JSONObject().put("id", id).put("a", "Test").put("type", type).put("ts", now)
-                        .put("c", "Variant $letter").put("ti", "Test $letter").put("pkg_name", "com.openmemo.glasses").put("nd", nd).toString()
-                )
-            )
-        )
-        val entry = JSONObject().put("id", id).put("ti", "Test $letter").put("ts", now).put("c", "Variant $letter")
-        return when (letter) {
-            "B" -> popup(type = 1, nd = 1, action = 1)
-            "C" -> popup(type = 0, nd = 0, action = 1)
-            "D" -> popup(type = 2, nd = 0, action = 1)
-            "G" -> popup(type = 1, nd = 0, action = 2)
-            "E" -> DataPackage(SVC_DASHBOARD, 0x08, listOf(TlvField.int8(2), TlvField.json(JSONArray().put(entry).toString())))
-            "F" -> DataPackage(
-                SVC_DASHBOARD, 0x08,
-                listOf(
-                    TlvField.int8(2),
-                    TlvField.json(JSONArray().put(entry.put("a", "Test").put("type", 1).put("pkg_name", "com.openmemo.glasses").put("nd", 0)).toString()),
-                    TlvField.int8(1)
-                )
-            )
-            else -> popup(type = 1, nd = 0, action = 1) // A: what OpenMemo sends today
-        }
-    }
-
     /** Clear all floating/dashboard notifications on glasses (0x02 / 0x08: INT8(2) + JSON "[]"). */
     fun clearAllNotifications() = DataPackage(
         SVC_DASHBOARD,

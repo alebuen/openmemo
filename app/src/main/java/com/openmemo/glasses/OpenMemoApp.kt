@@ -63,6 +63,7 @@ class OpenMemoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.openmemo.glasses.data.DebugLog.init(this)
         settingsStore = SettingsStore(this)
         transport = GlassesTransport(this, settingsStore)
         teleprompterVoice = TeleprompterVoiceFollower(this, settingsStore)

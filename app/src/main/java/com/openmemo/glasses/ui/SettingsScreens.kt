@@ -910,14 +910,33 @@ private fun AdvancedSettings(app: OpenMemoApp) {
             OutlinedButton(onClick = { app.transport.sendNoWait(MemoProtocol.queryDeviceStatus()) }) { Text("Read") }
         }
         RowDivider()
-        var testIndex by remember { mutableStateOf(0) }
-        val letter = MemoProtocol.NOTIFICATION_TESTS[testIndex % MemoProtocol.NOTIFICATION_TESTS.size]
-        SettingRow("Notification card test", "Empties the card, sends test $letter. Then look at the Notifications card on the glasses.") {
+        val logContext = androidx.compose.ui.platform.LocalContext.current
+        SettingRow("Activity log", "Everything sent to and received from the glasses, kept on this phone. Share saves a copy in Downloads and opens the share menu.") {
             OutlinedButton(onClick = {
-                app.transport.sendNoWait(MemoProtocol.clearAllNotifications())
-                app.transport.sendNoWait(MemoProtocol.notificationTest(letter))
-                testIndex++
-            }) { Text("Send $letter") }
+                val uri = com.openmemo.glasses.data.DebugLog.export(logContext)
+                if (uri == null) {
+                    android.widget.Toast.makeText(logContext, "Could not write the log file", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    runCatching {
+                        logContext.startActivity(
+                            android.content.Intent.createChooser(send, "Share the OpenMemo log")
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            }) { Text("Share") }
+        }
+        RowDivider()
+        var marks by remember { mutableStateOf(0) }
+        SettingRow("Mark this moment", "Adds a line to the log, for example right after something went wrong" + if (marks > 0) " ($marks so far)" else "") {
+            OutlinedButton(onClick = {
+                marks++
+                app.transport.note("MARK $marks (the user tapped Mark)")
+            }) { Text("Mark") }
         }
     }
     SectionLabel("Packet log (last 40)")

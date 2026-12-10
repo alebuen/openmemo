@@ -279,6 +279,8 @@ class GlassesTransport(
 
             // Query device status. Letters the glasses lack (á, ñ, ¿) are sent on demand before text is shown.
             sendNoWait(MemoProtocol.queryDeviceStatus())
+            // Model, firmware version and capabilities (0x01/0x02, read-only): into the log.
+            sendNoWait(MemoProtocol.queryDeviceInfo())
         }
     }
 
@@ -595,6 +597,9 @@ class GlassesTransport(
                     0x06 -> pkg.bodyFields.firstOrNull { it.type != 0x06 }?.let { f ->
                         runCatching { log("SYS", "Glasses settings: " + f.asUtf8().take(900)) }
                     }
+                    0x02 -> pkg.bodyFields.firstOrNull { it.type != 0x06 }?.let { f ->
+                        runCatching { log("SYS", "Glasses info: " + f.asUtf8().take(600)) }
+                    }
                     0x30 -> _events.tryEmit(GlassesEvent.PhoneCall(pkg.bodyFields.firstOrNull()?.asUint8() ?: 0))
                     0x2D -> _events.tryEmit(GlassesEvent.WearState((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
                     0x3C -> _events.tryEmit(GlassesEvent.LongRecordingStatus((pkg.bodyFields.firstOrNull()?.asUint8() ?: 0) == 1))
@@ -691,6 +696,7 @@ class GlassesTransport(
 
     private fun log(dir: String, summary: String, hex: String = "") {
         Log.i("OpenMemoProto", "[$dir] $summary ${if (hex.isNotEmpty()) "| $hex" else ""}")
+        com.openmemo.glasses.data.DebugLog.line(dir, if (hex.isNotEmpty()) "$summary | ${hex.take(900)}" else summary)
         val entry = PacketLogEntry(timeFmt.format(Date()), dir, summary, hex)
         _packetLogs.value = (_packetLogs.value + entry).takeLast(150)
     }

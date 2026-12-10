@@ -1,4 +1,4 @@
-# OpenMemo 0.6.7-ab: changes on top of upstream `main`
+# OpenMemo 0.7.0-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
 
@@ -6,6 +6,7 @@ Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed
 - Call notes: a phone call recorded through the glasses is transcribed, summarized (Claude), and what stays pending with that
   person is remembered. When that person calls or is called, the lens shows the pending list. The assistant also knows these notes
   ("¿qué quedó pendiente con Juan?"). Switch: Settings → AI service → Call notes.
+- 0.7.0: an activity log kept as a file on the phone (every packet to and from the glasses and the app's own notes; no audio, no keys), with "Share" and "Mark this moment" in Settings → Advanced. Home shows a check list (glasses, notification access, Gemini mirror, assistant permission, battery) with a "Fix" shortcut for each. The glasses' model, firmware and capabilities are read on connect. The notification format test is gone.
 - 0.6.7: navigation "Only around turns" (Maps screen, on by default): the directions open for each new instruction and for the last 300 m before a turn, close 15 s later, and reopen by themselves, so the lens is dark in between and the messages panel is reachable.
 - 0.6.6: closing Gemini from the glasses also silences it: it presses Gemini's own stop button when there is one and mutes the phone's media sound until Gemini has finished talking (20 s at most). The packet log lists the buttons Gemini showed ("GEM buttons").
 - 0.6.5: notifications follow MemoMind's published protocol (github.com/memomind-open/plugin-open-platform): they are sent as App notifications (type 0) with local-time seconds. Until now they went out as type 1, which the protocol calls "simulated"; that is the likely reason they popped up but never stayed in the Notifications card.

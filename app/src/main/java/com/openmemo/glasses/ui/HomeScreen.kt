@@ -76,6 +76,7 @@ fun HomeScreen(app: OpenMemoApp, onOpenTab: (AppTab) -> Unit) {
         ScreenHeader("OpenMemo", overline = greeting())
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.entrance(0)) { GlassesCard(app) }
+            Box(Modifier.entrance(0)) { HealthCard(app) }
             CommandModelWarning(app)
             ActiveRecordingCard(app, Modifier.entrance(1), onClick = { onOpenTab(AppTab.RECORD) })
             Box(Modifier.entrance(2)) { AiServiceCard(app, onClick = { onOpenTab(AppTab.AI) }) }
