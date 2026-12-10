@@ -128,6 +128,7 @@ class AssistantMirrorService : AccessibilityService() {
     override fun onDestroy() {
         running = false
         instance = null
+        restoreSound()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -207,29 +208,71 @@ class AssistantMirrorService : AccessibilityService() {
     fun closeAssistant() {
         AssistantMirror.end()
         lastShown = ""
-        // Take the sound away from the assistant: closing its window alone leaves it talking.
+        // Everything clickable on the assistant's screen, by label.
+        val buttons = ArrayList<Pair<String, AccessibilityNodeInfo>>()
+        fun collect(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 40 || buttons.size > 200) return
+            val label = (node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() }).trim().lowercase()
+            if (label.isNotEmpty() && label.length <= 40) {
+                var target: AccessibilityNodeInfo? = node
+                while (target != null && !target.isClickable) target = target.parent
+                if (target != null) buttons.add(label to target)
+            }
+            for (i in 0 until node.childCount) collect(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
+        }
+        runCatching { assistantRoots().forEach { collect(it, 0) } }
+        AssistantMirror.note?.invoke("GEM buttons: " + buttons.map { it.first }.distinct().joinToString("; ").take(500))
+        // 1. Its own "stop talking" button, when it shows one.
+        val stop = buttons.firstOrNull { (label, _) -> STOP_WORDS.any { label.contains(it) } && !label.contains("micr") }
+        val stopped = stop?.second?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        // 2. Take the sound away from it, and 3. mute the phone's media sound until it has finished talking:
+        // closing the window alone leaves the assistant reading its answer aloud.
         val audio = getSystemService(android.media.AudioManager::class.java)
         val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN).build()
         runCatching { audio?.requestAudioFocus(focus) }
         handler.postDelayed({ runCatching { audio?.abandonAudioFocusRequest(focus) } }, 1_500L)
-        // Its own Close button when there is one, else Back; Home if it is still there.
-        var closeButton: AccessibilityNodeInfo? = null
-        fun find(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 40 || closeButton != null) return
-            val label = (node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() }).trim().lowercase()
-            if (label in CLOSE_LABELS) {
-                var target: AccessibilityNodeInfo? = node
-                while (target != null && !target.isClickable) target = target.parent
-                closeButton = target
-                if (closeButton != null) return
-            }
-            for (i in 0 until node.childCount) find(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
-        }
-        runCatching { assistantRoots().forEach { find(it, 0) } }
-        val clicked = closeButton?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-        AssistantMirror.note?.invoke("GEM close: " + if (clicked) "Close button" else "Back")
+        muteUntilQuiet(audio)
+        // 4. Its own Close button when there is one, else Back; Home if it is still there.
+        val close = buttons.firstOrNull { it.first in CLOSE_LABELS }
+        val clicked = close?.second?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        AssistantMirror.note?.invoke("GEM close: " + (if (clicked) "Close button" else "Back") + (if (stopped) ", stop button '${stop?.first}'" else ", no stop button"))
         if (!clicked) performGlobalAction(GLOBAL_ACTION_BACK)
         handler.postDelayed({ if (assistantOnScreen()) performGlobalAction(GLOBAL_ACTION_HOME) }, 600L)
+    }
+
+    private var unmute: Runnable? = null
+
+    /** Gives the media sound back at once (a new question is starting, or the service is going away). */
+    fun restoreSound() {
+        val pending = unmute ?: return
+        handler.removeCallbacks(pending)
+        unmute = null
+        val audio = getSystemService(android.media.AudioManager::class.java) ?: return
+        runCatching { audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0) }
+    }
+
+    /** Mutes media sound now and gives it back once nothing is playing any more (20 s at most). */
+    private fun muteUntilQuiet(audio: android.media.AudioManager?) {
+        audio ?: return
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        if (unmute == null && runCatching { audio.isStreamMute(stream) }.getOrDefault(false)) return // the user muted it
+        runCatching { audio.adjustStreamVolume(stream, android.media.AudioManager.ADJUST_MUTE, 0) }
+        unmute?.let { handler.removeCallbacks(it) }
+        val started = System.currentTimeMillis()
+        val check = object : Runnable {
+            override fun run() {
+                val elapsed = System.currentTimeMillis() - started
+                val playing = runCatching { audio.isMusicActive }.getOrDefault(false)
+                if (elapsed >= MUTE_MAX_MS || (elapsed >= 1_500L && !playing)) {
+                    runCatching { audio.adjustStreamVolume(stream, android.media.AudioManager.ADJUST_UNMUTE, 0) }
+                    unmute = null
+                } else {
+                    handler.postDelayed(this, 500L)
+                }
+            }
+        }
+        unmute = check
+        handler.postDelayed(check, 500L)
     }
 
     companion object {
@@ -238,6 +281,8 @@ class AssistantMirrorService : AccessibilityService() {
         private const val MAX_WAIT_MS = 2_000L
         private const val MAX_NODES = 600
         private val CLOSE_LABELS = setOf("close", "cerrar")
+        private val STOP_WORDS = listOf("stop", "deten", "paus", "parar", "mute", "silenc")
+        private const val MUTE_MAX_MS = 20_000L
         /** Whether Android has the service switched on (Settings → Accessibility). */
         @Volatile var running = false
             private set

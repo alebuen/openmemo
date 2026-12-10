@@ -242,6 +242,7 @@ class AssistantController(
             val allowed = PhoneAssistant.canLaunchFromBackground(appContext)
             // With the mirror on, Gemini's microphone is tapped once it opens and its text goes to the lens.
             if (com.openmemo.glasses.service.AssistantMirrorService.running) com.openmemo.glasses.service.AssistantMirror.begin()
+            com.openmemo.glasses.service.AssistantMirrorService.instance?.restoreSound()
             val opened = PhoneAssistant.launch(appContext)
             if (!allowed || !opened) {
                 player.errorTone()
