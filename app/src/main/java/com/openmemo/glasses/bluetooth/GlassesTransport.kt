@@ -134,14 +134,15 @@ class GlassesTransport(
     companion object {
         /** How long after our last line the live-text view is assumed to be still open. */
         const val LIVE_TEXT_REUSE_MS = 15_000L
-        // Primary & fallback SPP UUIDs observed in MemoMind One SDP + the official MemoMind app
+        // The command channels MemoMind documents for classic Bluetooth (GlassSDK/docs/PROTOCOL.md "Transports"):
+        // 00001101 (the one these glasses answer on) and 00007033. 2020/2025 are BLE ids and 2026 is not a command channel.
         val CANDIDATE_UUIDS: List<UUID> = listOf(
-            UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"), // Standard Classic SPP
-            UUID.fromString("00002020-0000-1000-8000-00805F9B34FB"), // Vendor main channel
-            UUID.fromString("00002025-0000-1000-8000-00805F9B34FB"),
-            UUID.fromString("00002026-0000-1000-8000-00805F9B34FB"),
+            UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"),
             UUID.fromString("00007033-0000-1000-8000-00805F9B34FB")
         )
+        /** Waits between reconnect attempts while the glasses are away: longer each time, so the phone does not
+         *  keep paging them (which can collide with the glasses reconnecting their calls link). */
+        fun retryDelayMs(attempt: Int): Long = (15_000L shl attempt.coerceIn(0, 4)).coerceAtMost(180_000L)
     }
 
     private fun adapter(): BluetoothAdapter? {
@@ -166,6 +167,14 @@ class GlassesTransport(
     // Set when the user taps Disconnect, so auto-reconnect stays out of the way until they connect again.
     private var userDisconnected = false
     private var reconnectJob: Job? = null
+    private val reconnectWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Android reports the glasses connected by themselves (calls link, in range): open our link now. */
+    fun onGlassesLinkedBySystem() {
+        if (userDisconnected || _status.value.state == ConnectionState.CONNECTED) return
+        reconnectWake.trySend(Unit)
+        autoReconnect()
+    }
 
     fun connect(address: String) {
         userDisconnected = false
@@ -185,6 +194,7 @@ class GlassesTransport(
         ) return
         if (reconnectJob?.isActive == true) return
         reconnectJob = scope.launch {
+            var attempt = 0
             while (isActive && !userDisconnected) {
                 val state = _status.value.state
                 if (state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR) {
@@ -192,7 +202,9 @@ class GlassesTransport(
                     connectInternal(s.lastDeviceAddress)
                 }
                 if (_status.value.state == ConnectionState.CONNECTED) break
-                delay(15_000L)
+                val wait = retryDelayMs(attempt++)
+                // Wakes up early when Android sees the glasses connect on their own.
+                if (withTimeoutOrNull(wait) { reconnectWake.receive() } != null) attempt = 0
             }
         }
     }
@@ -225,7 +237,7 @@ class GlassesTransport(
 
             for (uuid in CANDIDATE_UUIDS) {
                 if (connectedSocket != null) break
-                for (secure in listOf(true, false)) {
+                for (secure in listOf(true)) {
                     try {
                         val s = if (secure) {
                             device.createRfcommSocketToServiceRecord(uuid)

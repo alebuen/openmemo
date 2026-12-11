@@ -239,15 +239,13 @@ class AssistantController(
     fun openPhoneAssistant() {
         scope.launch {
             transport.sendNoWait(MemoProtocol.voiceAiClose())
-            val allowed = PhoneAssistant.canLaunchFromBackground(appContext)
-            // With the mirror on, Gemini's microphone is tapped once it opens and its text goes to the lens.
-            if (com.openmemo.glasses.service.AssistantMirrorService.running) com.openmemo.glasses.service.AssistantMirror.begin()
-            com.openmemo.glasses.service.AssistantMirrorService.instance?.restoreSound()
+            com.openmemo.glasses.service.SoundGuard.restore(appContext)
             val opened = PhoneAssistant.launch(appContext)
-            if (!allowed || !opened) {
+            transport.note("Gemini: headset-button hold " + if (opened) "sent" else "failed")
+            if (!opened) {
                 player.errorTone()
                 transport.showTextOnGlasses(
-                    "Allow \"Display over other apps\" for OpenMemo (Settings → Glasses) and set Gemini as the phone's assistant",
+                    "Could not open the phone assistant. Set Gemini as the phone's digital assistant.",
                     "Assistant", useNotificationChannel = true
                 )
             }

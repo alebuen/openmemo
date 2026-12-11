@@ -284,11 +284,16 @@ class GlassesForegroundService : Service() {
     /** A single temple click while the assistant (ours or Gemini) is doing something: stop it all, start nothing. */
     private fun handleGlassesClick(app: OpenMemoApp) {
         if (com.openmemo.glasses.ai.GlassesDisplayOwner.busyWith != null) return // the Prompter turns pages with clicks
-        val mirror = AssistantMirrorService.instance
-        val geminiOpen = mirror != null && AssistantMirror.sessionActive() && mirror.assistantOnScreen()
+        val geminiOpen = PhoneAssistant.recentlyLaunched()
         if (!geminiOpen && !app.assistant.isBusy()) return
         Log.i("OpenMemoShortcut", "click while the assistant is busy: stop")
-        if (geminiOpen) mirror?.closeAssistant()
+        if (geminiOpen) {
+            // Gemini answers through the glasses: end its Bluetooth voice session and silence it until it is done.
+            val ended = app.audioLink.stopVoiceRecognition()
+            SoundGuard.muteUntilQuiet(this)
+            PhoneAssistant.forget()
+            app.transport.note("Gemini: click → stop (voice session ended: $ended, sound muted until quiet)")
+        }
         app.assistant.silence()
         app.transport.sendNoWait(MemoProtocol.voiceAiClose())
         lastTriggerMs = android.os.SystemClock.elapsedRealtime()
@@ -300,14 +305,6 @@ class GlassesForegroundService : Service() {
         if (nowMs - lastTriggerMs < 1_500L) return
         lastTriggerMs = nowMs
         val cfg = app.settingsStore.settings.value
-        // The phone's assistant is on screen: this press closes it instead of opening another one.
-        val mirror = AssistantMirrorService.instance
-        if (mirror != null && AssistantMirror.sessionActive() && mirror.assistantOnScreen()) {
-            mirror.closeAssistant()
-            app.assistant.silence() // also takes Gemini's text off the lens
-            app.transport.sendNoWait(MemoProtocol.voiceAiClose())
-            return
-        }
         // A reply drafted by the AI is waiting for "enviar" / "cancelar": this press answers that, it is not a dictated reply.
         if (app.assistant.hasPendingDraft()) {
             app.assistant.onGlassesTrigger()

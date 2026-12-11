@@ -2,8 +2,12 @@ package com.openmemo.glasses.service
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 
 /**
  * Opens the phone's own assistant (Gemini, when it is the default digital assistant) so the user can
@@ -19,9 +23,42 @@ object PhoneAssistant {
 
     fun canLaunchFromBackground(context: Context): Boolean = Settings.canDrawOverlays(context)
 
+    @Volatile private var lastLaunchMs = 0L
+
+    /** Whether OpenMemo opened the assistant within the last [windowMs] (a click then means "stop it"). */
+    fun recentlyLaunched(windowMs: Long = 60_000L): Boolean =
+        lastLaunchMs != 0L && SystemClock.elapsedRealtime() - lastLaunchMs < windowMs
+
+    fun forget() { lastLaunchMs = 0L }
+
+    /**
+     * Holds a headset button down, as earbuds do: Android's media service treats it as a headset-button hold
+     * and the assistant (Gemini) opens listening, hands-free, through the Bluetooth headset (the glasses).
+     * Starting the assistant's voice intent directly is refused by Google for other apps; this route is not.
+     */
+    fun holdHeadsetButton(context: Context): Boolean {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        return runCatching {
+            val code = KeyEvent.KEYCODE_HEADSETHOOK
+            val down = SystemClock.uptimeMillis()
+            val device = KeyCharacterMap.VIRTUAL_KEYBOARD
+            audio.dispatchMediaKeyEvent(KeyEvent(down, down, KeyEvent.ACTION_DOWN, code, 0, 0, device, 0, 0))
+            audio.dispatchMediaKeyEvent(KeyEvent(down, down + 1_000, KeyEvent.ACTION_DOWN, code, 1, 0, device, 0, KeyEvent.FLAG_LONG_PRESS))
+            audio.dispatchMediaKeyEvent(KeyEvent(down, down + 1_100, KeyEvent.ACTION_UP, code, 0, 0, device, 0, 0))
+            true
+        }.getOrElse {
+            Log.w(TAG, "headset-button hold failed: ${it.message}")
+            false
+        }
+    }
+
     /** Returns false when no assistant could be opened. */
     fun launch(context: Context): Boolean {
-        // The reliable way: a moment on screen to ask Android for its current assistant (see AssistTrampolineActivity).
+        if (holdHeadsetButton(context)) {
+            lastLaunchMs = SystemClock.elapsedRealtime()
+            return true
+        }
+        // Fallback: a moment on screen to ask Android for its current assistant (see AssistTrampolineActivity).
         val viaSystem = runCatching {
             context.startActivity(
                 Intent(context, AssistTrampolineActivity::class.java)

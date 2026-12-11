@@ -18,12 +18,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.core.app.NotificationManagerCompat
 import com.openmemo.glasses.OpenMemoApp
 import com.openmemo.glasses.bluetooth.ConnectionState
-import com.openmemo.glasses.service.AssistantMirrorService
 import kotlinx.coroutines.delay
 
 private class HealthCheck(val label: String, val ok: Boolean, val problem: String, val fix: Intent?)
 
-private fun healthChecks(context: Context, connected: Boolean): List<HealthCheck> {
+private fun healthChecks(context: Context, connected: Boolean, callsLinked: Boolean?): List<HealthCheck> {
     val pkg = Uri.parse("package:" + context.packageName)
     val power = context.getSystemService(PowerManager::class.java)
     return listOf(
@@ -34,12 +33,9 @@ private fun healthChecks(context: Context, connected: Boolean): List<HealthCheck
             "Off: notifications and call notes will not work", Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         ),
         HealthCheck(
-            "Gemini on the lens", AssistantMirrorService.running,
-            "Off: turn on \"OpenMemo Gemini mirror\" in Accessibility", Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        ),
-        HealthCheck(
-            "Open the phone assistant", Settings.canDrawOverlays(context),
-            "Off: allow \"Display over other apps\"", Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
+            "Calls on the glasses", callsLinked != false,
+            "The calls link is down: calls stay on the phone. Tap, then tap the glasses in Bluetooth.",
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
         ),
         HealthCheck(
             "Battery: unrestricted", power?.isIgnoringBatteryOptimizations(context.packageName) == true,
@@ -61,7 +57,8 @@ fun HealthCard(app: OpenMemoApp) {
         }
     }
     val connected = status.state == ConnectionState.CONNECTED
-    val checks = remember(tick, connected) { healthChecks(context, connected) }
+    val callsLinked by app.audioLink.callsLinked.collectAsState()
+    val checks = remember(tick, connected, callsLinked) { healthChecks(context, connected, callsLinked) }
     GroupCard {
         checks.forEachIndexed { index, check ->
             if (index > 0) RowDivider()

@@ -88,27 +88,7 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
 
-        <service
-            android:name=".service.RingRemoteService"
-            android:label="@string/ring_remote_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/ring_remote_service" />
-        </service>
 
-        <service
-            android:name=".service.AssistantMirrorService"
-            android:label="@string/assistant_mirror_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/assistant_mirror_service" />
-        </service>
 
         <service
             android:name=".service.MemoNotificationListener"

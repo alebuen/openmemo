@@ -60,12 +60,16 @@ class OpenMemoApp : Application() {
     lateinit var callMemory: com.openmemo.glasses.ai.CallMemory
     lateinit var assistant: AssistantController
         private set
+    lateinit var audioLink: com.openmemo.glasses.bluetooth.GlassesAudioLink
+        private set
 
     override fun onCreate() {
         super.onCreate()
         com.openmemo.glasses.data.DebugLog.init(this)
         settingsStore = SettingsStore(this)
         transport = GlassesTransport(this, settingsStore)
+        audioLink = com.openmemo.glasses.bluetooth.GlassesAudioLink(this, transport, settingsStore)
+        audioLink.start()
         teleprompterVoice = TeleprompterVoiceFollower(this, settingsStore)
         miniAppRepo = MiniAppRepository(this)
         calendarSync = CalendarSyncManager(this, settingsStore, transport)

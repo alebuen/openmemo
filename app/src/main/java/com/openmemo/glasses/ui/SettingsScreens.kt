@@ -124,7 +124,6 @@ private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
         RowDivider()
         NavRow("Storage", "Google Drive backup", Icons.Default.Cloud) { onOpen(SettingsPage.STORAGE) }
         RowDivider()
-        NavRow("Ring remote", "Map a Bluetooth ring's buttons", Icons.Default.Build) { onOpen(SettingsPage.RING_REMOTE) }
         RowDivider()
         NavRow("AI service", "Server address, key, voice", Icons.Default.AutoAwesome) { onOpen(SettingsPage.AI_SERVICE) }
         RowDivider()
@@ -291,7 +290,7 @@ private fun GlassesSettings(app: OpenMemoApp) {
         val context = LocalContext.current
         NavRow(
             "Let OpenMemo open the phone assistant",
-            if (PhoneAssistant.canLaunchFromBackground(context)) "Allowed" else "Needed for Gemini: allow \"Display over other apps\""
+            if (PhoneAssistant.canLaunchFromBackground(context)) "Allowed" else "Optional, only used if Gemini does not open"
         ) {
             runCatching {
                 context.startActivity(
@@ -303,17 +302,8 @@ private fun GlassesSettings(app: OpenMemoApp) {
             }
         }
         RowDivider()
-        NavRow(
-            "Gemini on the lens",
-            if (com.openmemo.glasses.service.AssistantMirrorService.running) "On: Gemini listens right away and its text shows on the glasses"
-            else "Turn on \"OpenMemo Gemini mirror\" in Accessibility"
-        ) {
-            runCatching {
-                context.startActivity(
-                    android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
+        SettingRow("Test Gemini", "Does what a long press does: opens Gemini listening, like holding an earbud button") {
+            OutlinedButton(onClick = { app.assistant.openPhoneAssistant() }) { Text("Test") }
         }
         Text(
             "The glasses firmware has no per-gesture setting (single/double click); long press is handled by OpenMemo.",

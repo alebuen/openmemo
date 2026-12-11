@@ -153,4 +153,15 @@ class DirectAiParsingTest {
         val shown = m.tail(long, 240)
         assertTrue(shown.length <= 240 && shown.startsWith("\u2026") && shown.endsWith("palabra"))
     }
+
+    @Test
+    fun reconnectWaitsLongerEachTime() {
+        val t = com.openmemo.glasses.bluetooth.GlassesTransport
+        assertEquals(15_000L, t.retryDelayMs(0))
+        assertEquals(30_000L, t.retryDelayMs(1))
+        assertEquals(120_000L, t.retryDelayMs(3))
+        assertEquals(180_000L, t.retryDelayMs(4))
+        assertEquals(180_000L, t.retryDelayMs(40))
+        assertEquals(2, t.CANDIDATE_UUIDS.size)
+    }
 }

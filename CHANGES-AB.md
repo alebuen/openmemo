@@ -1,4 +1,4 @@
-# OpenMemo 0.7.0-ab: changes on top of upstream `main`
+# OpenMemo 0.8.0-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
 
@@ -6,6 +6,7 @@ Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed
 - Call notes: a phone call recorded through the glasses is transcribed, summarized (Claude), and what stays pending with that
   person is remembered. When that person calls or is called, the lens shows the pending list. The assistant also knows these notes
   ("¿qué quedó pendiente con Juan?"). Switch: Settings → AI service → Call notes.
+- 0.8.0: Gemini opens like with earbuds: a long press (or "Hi Memo") simulates holding a headset button, so Gemini opens listening hands-free through the glasses; a click within a minute ends its Bluetooth voice session and silences it. No accessibility services any more (banking apps refused to run while the app declared them), so Gemini's text no longer shows on the lens. Reconnecting is gentler: only the two documented channels, waits growing from 15 s to 3 min, and an immediate attempt when Android sees the glasses connect on their own (the constant paging may have kept the calls link from coming back). The calls and media links are written to the activity log, and Home shows "Calls on the glasses".
 - 0.7.0: an activity log kept as a file on the phone (every packet to and from the glasses and the app's own notes; no audio, no keys), with "Share" and "Mark this moment" in Settings → Advanced. Home shows a check list (glasses, notification access, Gemini mirror, assistant permission, battery) with a "Fix" shortcut for each. The glasses' model, firmware and capabilities are read on connect. The notification format test is gone.
 - 0.6.7: navigation "Only around turns" (Maps screen, on by default): the directions open for each new instruction and for the last 300 m before a turn, close 15 s later, and reopen by themselves, so the lens is dark in between and the messages panel is reachable.
 - 0.6.6: closing Gemini from the glasses also silences it: it presses Gemini's own stop button when there is one and mutes the phone's media sound until Gemini has finished talking (20 s at most). The packet log lists the buttons Gemini showed ("GEM buttons").
