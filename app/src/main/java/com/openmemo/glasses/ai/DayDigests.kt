@@ -107,10 +107,23 @@ class DayDigests(
         val result = runCatching { DayAssistant.digest(key, meta.title, notes, timeline.contextText(dayStartMs), answers, aboutMe.alreadySuggested()) }
         lastRefresh[id] = System.currentTimeMillis()
         flow.value = result.fold(
-            { Log.i(TAG, "$id: digest with ${it.tasks.size} tasks, ${it.people.size} people, ${it.questions.size} questions"); aboutMe.suggest(it.facts); flow.value.copy(digest = it, updating = false) },
+            { Log.i(TAG, "$id: digest with ${it.tasks.size} tasks, ${it.people.size} people, ${it.questions.size} questions"); aboutMe.suggest(it.facts); keepWishes(id, it.wishes); flow.value.copy(digest = it, updating = false) },
             { e -> Log.w(TAG, "$id digest failed: ${e.message}"); flow.value.copy(updating = false, error = e.message) }
         )
         save(id, flow.value)
+    }
+
+    /** Every wish ever heard, in one file the memory search reads: notes/wishes.md. */
+    private fun keepWishes(id: String, wishes: List<String>) {
+        if (wishes.isEmpty()) return
+        runCatching {
+            val root = recordings.dirOf(id).parentFile?.parentFile ?: return
+            val file = File(File(root, "notes").apply { mkdirs() }, "wishes.md")
+            val have = if (file.exists()) file.readText() else "# Wishes\n"
+            val day = id.removePrefix("allday-").let { if (it.length == 8) it.substring(0, 4) + "-" + it.substring(4, 6) + "-" + it.substring(6) else it }
+            val fresh = wishes.filter { !have.contains(it, ignoreCase = true) }
+            if (fresh.isNotEmpty()) file.writeText(have.trimEnd() + "\n" + fresh.joinToString("\n") { "- $day: $it" } + "\n")
+        }.onFailure { Log.w(TAG, "wishes not saved: ${it.message}") }
     }
 
     @Synchronized
@@ -126,7 +139,8 @@ class DayDigests(
                 .put("summary", d.summary)
                 .put("tasks", JSONArray(d.tasks.map { JSONObject().put("text", it.text).put("time", it.time).put("who", it.who) }))
                 .put("people", JSONArray(d.people.map { JSONObject().put("name", it.name).put("about", it.about) }))
-                .put("questions", JSONArray(d.questions.map { JSONObject().put("q", it.text).put("options", JSONArray(it.options)) })).toString(1))
+                .put("questions", JSONArray(d.questions.map { JSONObject().put("q", it.text).put("options", JSONArray(it.options)) }))
+                .put("wishes", JSONArray(d.wishes)).toString(1))
         }
         file(id, "answers.json").writeText(JSONArray(st.answers.map { (q, a) -> JSONObject().put("q", q).put("a", a) }).toString(1))
         file(id, "tasks-done.json").writeText(JSONArray(st.doneTasks.toList()).toString())
@@ -142,7 +156,8 @@ class DayDigests(
                     .map { DayAssistant.Digest.Task(it.getString("text"), it.getString("time"), it.getString("who")) } },
                 arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                     .map { DayAssistant.Digest.Person(it.getString("name"), it.getString("about")) } },
-                DayAssistant.parseQuestions(arr("questions"))
+                DayAssistant.parseQuestions(arr("questions")),
+                wishes = o.optJSONArray("wishes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             )
         }
         val answersFile = file(id, "answers.json")

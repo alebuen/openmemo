@@ -169,6 +169,16 @@ class GlassesTransport(
     private var reconnectJob: Job? = null
     private val reconnectWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
+    /** Runs after an unexpected drop, before the data link is reopened (GlassesAudioLink waits for the calls link). */
+    @Volatile var beforeReconnect: (suspend () -> Unit)? = null
+
+    private fun reconnectAfterDrop() {
+        scope.launch {
+            runCatching { beforeReconnect?.invoke() }
+            autoReconnect()
+        }
+    }
+
     /** Android reports the glasses connected by themselves (calls link, in range): open our link now. */
     fun onGlassesLinkedBySystem() {
         if (userDisconnected || _status.value.state == ConnectionState.CONNECTED) return
@@ -288,6 +298,7 @@ class GlassesTransport(
                 state = ConnectionState.CONNECTED,
                 lastError = ""
             )
+            startHeartbeatLoop()
 
             // Query device status. Letters the glasses lack (á, ñ, ¿) are sent on demand before text is shown.
             sendNoWait(MemoProtocol.queryDeviceStatus())
@@ -356,8 +367,11 @@ class GlassesTransport(
                         val f = ev.frame
                         val key = "${f.serviceId}:${f.commandId}:${f.eventId}"
                         val readingSettings = f.serviceId == MemoProtocol.SVC_SYSTEM && f.commandId == 0x06
+                        // Heartbeat answers come every 15 s: keep them out of the log.
+                        val beat = f.serviceId == MemoProtocol.SVC_SYSTEM && f.commandId == 0x01 &&
+                            _status.value.state == ConnectionState.CONNECTED
                         if (ev.fullPackage != null) {
-                            log(
+                            if (!beat) log(
                                 "RX",
                                 "svc=0x%02X cmd=0x%02X ev=%d %s".format(
                                     f.serviceId, f.commandId, f.eventId, ev.fullPackage.bodyFields
@@ -369,19 +383,19 @@ class GlassesTransport(
                             handleIncomingPackage(ev.fullPackage)
                             pendingAcks.remove(key)?.complete(ev.fullPackage)
                         } else if (f.isAckOnly) {
-                            log("RX", "ACK svc=0x%02X cmd=0x%02X ev=%d".format(f.serviceId, f.commandId, f.eventId), TlvCodec.toHex(slice))
+                            if (!beat) log("RX", "ACK svc=0x%02X cmd=0x%02X ev=%d".format(f.serviceId, f.commandId, f.eventId), TlvCodec.toHex(slice))
                             if (!readingSettings) pendingAcks.remove(key)?.complete(DataPackage(f.serviceId, f.commandId, emptyList()))
                         }
                     }
                 }
                 // read() returned -1: glasses closed the link (powered off / out of range)
                 disconnectInternal("stream closed")
-                autoReconnect()
+                reconnectAfterDrop()
             } catch (e: IOException) {
                 if (isActive) {
                     log("SYS", "RX stream ended: ${e.message}")
                     disconnectInternal("stream closed")
-                    autoReconnect()
+                    reconnectAfterDrop()
                 }
             }
         }
@@ -390,10 +404,19 @@ class GlassesTransport(
     private fun startHeartbeatLoop() {
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
+            // The documented heartbeat (0x01/0x01). Without it the glasses closed the link after a quiet spell.
+            var answered: Boolean? = null
             while (isActive && _status.value.state == ConnectionState.CONNECTED) {
-                delay(20_000L)
-                if (_status.value.state == ConnectionState.CONNECTED) {
-                    sendNoWait(MemoProtocol.heartbeat())
+                delay(15_000L)
+                if (_status.value.state != ConnectionState.CONNECTED) break
+                val ok = sendAckTracked(MemoProtocol.mainChannelProbe(), timeoutMs = 4000L, quiet = true) != null
+                if (_status.value.state != ConnectionState.CONNECTED) {
+                    reconnectAfterDrop() // the write failed: the link is gone
+                    break
+                }
+                if (ok != answered) {
+                    answered = ok
+                    log("APP", if (ok) "Heartbeat: the glasses answer (sent every 15 s, not logged)" else "Heartbeat: no answer from the glasses")
                 }
             }
         }
@@ -428,7 +451,8 @@ class GlassesTransport(
     suspend fun sendAckTracked(
         pkg: DataPackage,
         waitAck: Boolean = true,
-        timeoutMs: Long = 3000L
+        timeoutMs: Long = 3000L,
+        quiet: Boolean = false
     ): DataPackage? {
         val out = output ?: run {
             log("SYS", "TX skipped (not connected): svc=0x%02X cmd=0x%02X".format(pkg.serviceId, pkg.commandId))
@@ -447,7 +471,7 @@ class GlassesTransport(
                 for ((idx, frame) in frames.withIndex()) {
                     out.write(frame)
                     out.flush()
-                    log(
+                    if (!quiet) log(
                         "TX",
                         "svc=0x%02X cmd=0x%02X ev=%d [%d/%d] %dB".format(
                             pkg.serviceId, pkg.commandId, eventId, idx + 1, frames.size, frame.size

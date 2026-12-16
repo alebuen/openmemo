@@ -325,6 +325,16 @@ private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
             }
         }
     }
+    if (d.wishes.isNotEmpty()) {
+        SectionLabel("Wishes")
+        GroupCard {
+            d.wishes.forEachIndexed { i, w ->
+                if (i > 0) RowDivider()
+                Text(w, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp),
+                    style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+            }
+        }
+    }
     if (d.people.isNotEmpty()) {
         SectionLabel("People I met")
         val facts by app.aboutMe.facts.collectAsState() // a person's note changed: redraw
@@ -374,7 +384,7 @@ private fun GapQuestion(question: DayAssistant.Digest.Question, onSkip: () -> Un
 /** Ask or tell the memory agent: it searches all days and notes, and can keep notes for the user. */
 @Composable
 private fun DayAsk(app: OpenMemoApp, day: Long, dayMeta: RecordingMeta?) {
-    val key = app.secretStore.speechApiKey(SpeechProvider.OPENAI)
+    val key = app.secretStore.dayAiKey() // Claude key, else OpenAI
     if (key.isEmpty()) return
     var question by remember(day) { mutableStateOf("") }
     var answer by remember(day) { mutableStateOf<com.openmemo.glasses.ai.MemoryAgent.Answer?>(null) }

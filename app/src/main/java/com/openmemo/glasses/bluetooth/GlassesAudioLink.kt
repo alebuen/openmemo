@@ -65,16 +65,31 @@ class GlassesAudioLink(
                 addAction(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED)
                 addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             }
-            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            // Exported: these broadcasts come from Android's Bluetooth app, which a non-exported receiver never hears.
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
             true
         }.getOrDefault(false)
         if (!ok) return
         started = true
+        transport.beforeReconnect = { waitForCallsLink() }
+        // Broadcasts can be missed: look at the calls link twice a minute and log each change.
+        scope.launch {
+            while (true) {
+                delay(30_000L)
+                poll()
+            }
+        }
         // Each time our data link comes up, check (and log) where the calls link stands.
         scope.launch {
             var last: ConnectionState? = null
             transport.status.collect { st ->
-                if (st.state == ConnectionState.CONNECTED && last != ConnectionState.CONNECTED) refresh("data link up")
+                if (st.state == ConnectionState.CONNECTED && last != ConnectionState.CONNECTED) {
+                    refresh("data link up")
+                    scope.launch {
+                        delay(25_000L)
+                        nudgeIfCallsDown()
+                    }
+                }
                 last = st.state
             }
         }
@@ -84,6 +99,56 @@ class GlassesAudioLink(
         val address = settingsStore.settings.value.lastDeviceAddress
         if (address.isEmpty()) return null
         return runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(address) }.getOrNull()
+    }
+
+    private fun stateNow(): Int? {
+        val h = headset ?: return null
+        val device = glasses() ?: return null
+        return runCatching { h.getConnectionState(device) }.getOrNull()
+    }
+
+    private fun poll() {
+        val state = stateNow() ?: return
+        val linked = state == BluetoothProfile.STATE_CONNECTED
+        if (_callsLinked.value != linked) {
+            _callsLinked.value = linked
+            transport.note("System: calls link ${stateName(state)} (check)")
+        }
+    }
+
+    /**
+     * After a drop: gives the glasses up to [maxMs] to bring their calls link back before OpenMemo opens
+     * the data link. Reconnecting the data link at once left calls on the phone.
+     */
+    suspend fun waitForCallsLink(maxMs: Long = 20_000L): Boolean {
+        if (stateNow() == null) return false
+        transport.note("System: link dropped; waiting for the glasses to bring calls back")
+        delay(2_000L) // Android needs a moment to notice the calls link went down too
+        var waited = 2_000L
+        while (waited < maxMs) {
+            if (stateNow() == BluetoothProfile.STATE_CONNECTED) {
+                _callsLinked.value = true
+                transport.note("System: calls link up after ${waited / 1000} s")
+                delay(1_000L)
+                return true
+            }
+            delay(2_000L)
+            waited += 2_000L
+        }
+        transport.note("System: calls link did not come back in ${maxMs / 1000} s; opening the data link anyway")
+        return false
+    }
+
+    /** Data link up but calls still on the phone: ask Android to connect the calls link (it may refuse). */
+    private fun nudgeIfCallsDown() {
+        val h = headset ?: return
+        val device = glasses() ?: return
+        if (transport.status.value.state != ConnectionState.CONNECTED) return
+        if (runCatching { h.getConnectionState(device) }.getOrNull() == BluetoothProfile.STATE_CONNECTED) return
+        val result = runCatching { h.javaClass.getMethod("connect", BluetoothDevice::class.java).invoke(h, device) }
+        val outcome = result.getOrNull()?.toString()
+            ?: ("refused (" + (result.exceptionOrNull()?.let { (it.cause ?: it).javaClass.simpleName } ?: "no answer") + ")")
+        transport.note("System: calls link still down; asked Android to connect it: $outcome")
     }
 
     /** Reads the calls link state now. */

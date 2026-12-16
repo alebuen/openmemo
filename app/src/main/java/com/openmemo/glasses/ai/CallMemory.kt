@@ -89,7 +89,7 @@ class CallMemory(
         while (seenCalls.size > MAX_SEEN) seenCalls.removeFirst()
         if (!settingsStore.settings.value.callNotes) return null
         val c = contacts[keyOf(name)] ?: return null
-        if (c.pending.isEmpty()) return null
+        if (c.pending.isEmpty() && c.lastSummary.isBlank()) return null
         if (nowMs - (shownAtMs[keyOf(name)] ?: 0L) < SHOW_AGAIN_AFTER_MS) return null
         shownAtMs[keyOf(name)] = nowMs
         return lensText(c)
@@ -163,6 +163,11 @@ class CallMemory(
                 .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
         }
 
-        fun lensText(c: CallContact): String = c.pending.take(4).joinToString("\n") { "• $it" }
+        fun lensText(c: CallContact): String {
+            val last = if (c.lastSummary.isBlank()) emptyList() else listOf(
+                SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(c.lastCallMs)) + ": " + c.lastSummary.take(110)
+            )
+            return (last + c.pending.take(3).map { "• $it" }).joinToString("\n")
+        }
     }
 }

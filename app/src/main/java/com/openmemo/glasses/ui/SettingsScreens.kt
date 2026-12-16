@@ -665,6 +665,13 @@ private fun RecordingSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Unit) 
             app.settingsStore.update { it.copy(allDayUseGlassesMic = v) }
         }
         RowDivider()
+        Text(
+            "Memo Memory this month: %.1f h sent, about %.2f of %.0f USD. Quiet parts are not sent; parts go out on Wi-Fi."
+                .format(com.openmemo.glasses.transcription.MemoryBudget.secondsThisMonth() / 3600.0,
+                    com.openmemo.glasses.transcription.MemoryBudget.spentUsd(), com.openmemo.glasses.transcription.MemoryBudget.CAP_USD),
+            color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)
+        )
+        RowDivider()
         ChoiceRow("Part length", listOf(5, 10, 15, 30), s.recorderChunkMinutes, label = { "$it min" },
             subtitle = "Recordings upload part by part") { v ->
             app.settingsStore.update { it.copy(recorderChunkMinutes = v) }

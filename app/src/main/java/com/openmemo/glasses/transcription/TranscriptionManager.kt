@@ -59,7 +59,7 @@ class TranscriptionManager(
         scope.launch {
             while (true) {
                 when (val job = nextJob()) {
-                    null -> wake.receive()
+                    null -> kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { wake.receive() }
                     is Job.Recording -> runJob(job.id)
                     is Job.Part -> runPartJob(job.id, job.file)
                 }
@@ -84,9 +84,17 @@ class TranscriptionManager(
      */
     private fun nextJob(): Job? = synchronized(pending) {
         val job = pending.firstOrNull { it is Job.Recording }
-            ?: pending.filterIsInstance<Job.Part>().maxByOrNull { partStartMs(it.file) }
+            ?: (if (partsAllowed()) pending.filterIsInstance<Job.Part>().maxByOrNull { partStartMs(it.file) } else null)
         job?.also { pending.remove(it) }
     }
+
+    /** Memo Memory parts are a backup, not urgent: the app says when they may go out (Wi-Fi). */
+    var mayRunMemoryNow: () -> Boolean = { true }
+    /** Set after the speech service refuses for quota (HTTP 429): no parts until then. */
+    @Volatile private var holdUntilMs = 0L
+
+    private fun partsAllowed(): Boolean =
+        System.currentTimeMillis() >= holdUntilMs && !MemoryBudget.overCap() && runCatching { mayRunMemoryNow() }.getOrDefault(true)
 
     /** Transcribes one finished Memo Memory part and appends it, with its time, to the day's transcript. */
     fun enqueuePart(meta: RecordingMeta, file: File) {
@@ -115,10 +123,28 @@ class TranscriptionManager(
         val s = settingsStore.settings.value
         val cancel = AtomicBoolean(false).also { cancelCurrent = it }
         val started = System.currentTimeMillis()
+        val toCloud = s.transcriptionEngine == TranscriptionEngine.CLOUD
+        var audioSec = file.length() / 2100 // Opus at 16 kbit/s
+        if (toCloud) {
+            val samples = runCatching { AudioDecoder.decode(file) }.getOrNull()
+            if (samples != null) {
+                audioSec = (samples.size / AudioDecoder.SAMPLE_RATE).toLong()
+                val share = MemoryBudget.speechShare(samples)
+                val quiet = share < MemoryBudget.MIN_SPEECH_SHARE
+                runCatching {
+                    com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} ${audioSec}s, speech ${(share * 100).toInt()}%" + if (quiet) " (quiet, not sent)" else "")
+                }
+                if (quiet) {
+                    recordings.markPartTranscribed(id, file)
+                    return
+                }
+            }
+        }
         runCatching {
-            if (s.transcriptionEngine == TranscriptionEngine.CLOUD) cloud(id, listOf(file), s.transcriptionCloud, s.transcriptionLanguage)
+            if (toCloud) cloud(id, listOf(file), s.transcriptionCloud, s.transcriptionLanguage)
             else phone(id, listOf(file), s.transcriptionModelId, s.transcriptionLanguage, cancel)
         }.onSuccess { text ->
+            if (toCloud) MemoryBudget.add(audioSec)
             setStatus(id, null)
             if (text.isNotBlank()) onBlockAdded?.invoke(id, recordings.appendTranscript(id, partStartMs(file), text.trim()))
             recordings.markPartTranscribed(id, file)
@@ -126,6 +152,10 @@ class TranscriptionManager(
         }.onFailure { e ->
             Log.w(TAG, "$id ${file.name} transcription failed: ${e.message}")
             setStatus(id, "Transcription failed: ${e.message}")
+            if (e.message?.contains("HTTP 429") == true) {
+                holdUntilMs = System.currentTimeMillis() + 60 * 60_000L
+                runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: the speech service is out of quota; trying again in an hour (audio kept)") }
+            }
             if (e is java.io.IOException) retryLater()
         }
     }

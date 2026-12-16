@@ -35,6 +35,7 @@ class MemoryAgent(
 
     /** Blocking. Answers [question], using the tools as needed. [context] is what the user is looking at. */
     fun ask(apiKey: String, question: String, context: String): Answer {
+        if (DayAssistant.isClaudeKey(apiKey)) return askClaude(apiKey, question, context)
         val actions = mutableListOf<String>()
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", INSTRUCTIONS +
@@ -194,6 +195,56 @@ class MemoryAgent(
     private fun rel(f: File) = f.canonicalFile.relativeTo(root.canonicalFile).path
 
     // --- OpenAI ------------------------------------------------------------------------------------
+
+    /** The same tool loop on Claude (Messages API tool use). */
+    private fun askClaude(apiKey: String, question: String, context: String): Answer {
+        val actions = mutableListOf<String>()
+        val system = INSTRUCTIONS +
+            (DayAssistant.aboutMe.takeIf { it.isNotBlank() }?.let { "\n\nWhat you know about the user:\n$it" } ?: "") +
+            (if (gmail.enabled) "\n\n" + GMAIL_INSTRUCTIONS else "") +
+            (if (drive.enabled) "\n\n" + DRIVE_INSTRUCTIONS else "") +
+            "\n\nnotes/wishes.md lists things the user said they want, by date." +
+            "\n\nNow: " + java.text.SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH).format(java.util.Date()) +
+            "\n\nThe user is looking at:\n$context"
+        val tools = JSONArray()
+        listOfNotNull(TOOLS, GMAIL_TOOLS.takeIf { gmail.enabled }, DRIVE_TOOLS.takeIf { drive.enabled }).forEach { set ->
+            for (i in 0 until set.length()) {
+                val f = set.getJSONObject(i).getJSONObject("function")
+                tools.put(JSONObject().put("name", f.getString("name")).put("description", f.getString("description"))
+                    .put("input_schema", f.getJSONObject("parameters")))
+            }
+        }
+        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", question))
+        repeat(MAX_ROUNDS) {
+            val body = JSONObject().put("model", DayAssistant.CLAUDE_MODEL).put("max_tokens", 2048)
+                .put("system", system).put("tools", tools).put("messages", messages)
+            val request = Request.Builder().url("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", apiKey)
+                .header("anthropic-version", DirectAi.ANTHROPIC_VERSION)
+                .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val res = http.newCall(request).execute().use { r ->
+                val text = r.body?.string().orEmpty()
+                if (!r.isSuccessful) {
+                    val reason = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
+                    throw IOException("Claude HTTP ${r.code}" + (reason?.let { ": $it" } ?: ""))
+                }
+                JSONObject(text)
+            }
+            val content = res.optJSONArray("content") ?: JSONArray()
+            messages.put(JSONObject().put("role", "assistant").put("content", content))
+            val results = JSONArray()
+            for (i in 0 until content.length()) {
+                val block = content.getJSONObject(i)
+                if (block.optString("type") != "tool_use") continue
+                val result = runCatching { run(block.getString("name"), block.optJSONObject("input") ?: JSONObject(), actions) }
+                    .getOrElse { "Error: ${it.message}" }
+                results.put(JSONObject().put("type", "tool_result").put("tool_use_id", block.getString("id")).put("content", result))
+            }
+            if (results.length() == 0) return Answer(DirectAi.textOfClaude(res).trim(), actions)
+            messages.put(JSONObject().put("role", "user").put("content", results))
+        }
+        return Answer("I couldn't finish within $MAX_ROUNDS steps.", actions)
+    }
 
     private fun complete(apiKey: String, messages: JSONArray): JSONObject {
         // Chat Completions only allows function tools for this model without reasoning.

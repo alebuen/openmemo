@@ -37,7 +37,7 @@ object CloudSpeechToText {
                 request.url("https://api.elevenlabs.io/v1/speech-to-text").header("xi-api-key", apiKey)
             }
             SpeechProvider.OPENAI, SpeechProvider.CUSTOM -> {
-                form.addFormDataPart("model", if (provider == SpeechProvider.OPENAI) openAiModel else "whisper-1")
+                form.addFormDataPart("model", if (provider == SpeechProvider.OPENAI) openAiModel else if (customUrl.contains("groq.com")) "whisper-large-v3" else "whisper-1")
                 if (lang.isNotEmpty()) form.addFormDataPart("language", lang)
                 request.url(if (provider == SpeechProvider.OPENAI) "https://api.openai.com/v1/audio/transcriptions" else transcriptionsUrl(customUrl))
                 if (apiKey.isNotEmpty()) request.header("Authorization", "Bearer $apiKey")
@@ -48,7 +48,10 @@ object CloudSpeechToText {
         return request.post(form.build()).build()
     }
 
-    const val GEMINI_MODEL = "gemini-3.8-flash"
+    /** Cheapest first; a model the key can't use (HTTP 404) moves on to the next. */
+    val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash")
+    @Volatile private var geminiIndex = 0
+    val GEMINI_MODEL: String get() = GEMINI_MODELS[geminiIndex]
     /** Gemini takes the audio inside the request; larger clips would need its file upload API. */
     const val GEMINI_MAX_AUDIO_BYTES = 14 * 1024 * 1024
 
@@ -115,6 +118,10 @@ object CloudSpeechToText {
     ): String {
         (if (live) liveHttp else http).newCall(buildRequest(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel)).execute().use { res ->
             val body = res.body?.string().orEmpty()
+            if (res.code == 404 && provider == SpeechProvider.GEMINI && geminiIndex < GEMINI_MODELS.size - 1) {
+                geminiIndex++
+                return transcribe(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, live)
+            }
             if (!res.isSuccessful) {
                 val reason = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrNull()
                 throw IOException("speech service HTTP ${res.code}" + (reason?.let { ": ${it.take(120)}" } ?: ""))

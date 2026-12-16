@@ -70,7 +70,7 @@ object DayAssistant {
 
     /** Blocking. The note lines worth keeping from one transcript block (starting "[HH:mm]"), or none. */
     fun extractNotes(apiKey: String, block: String): List<String> {
-        val answer = chat(apiKey, NOTE_INSTRUCTIONS, block)
+        val answer = chat(apiKey, NOTE_INSTRUCTIONS, block, light = true)
         if (answer.trim() == "NONE") return emptyList()
         return answer.lines().map { it.trim() }.filter { it.startsWith("- [") }
     }
@@ -79,7 +79,9 @@ object DayAssistant {
         "You keep the user's digest of their day from notes their smart glasses took, their timeline (meetings, people, " +
             "details they added, what they marked important or not) and their answers to your earlier questions. Answer " +
             "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
-            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}]}. " +
+            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}], \"wishes\": [string]}. " +
+            "wishes: things the user said they want, wish for, or would like to buy, do, visit or try some day (not tasks with a " +
+            "date), each as one short line in the language it was said; none when nothing like that was said. " +
             "facts: lasting facts about the user's life learned from this day and the answers that are not already in what you " +
             "know about them (e.g. \"Ido Cohen is my business partner\", \"I work at Contigos\"), at most 3, written in first person. " +
             "Never return a fact that says the same as one you know or one already suggested or rejected, even in other " +
@@ -97,7 +99,9 @@ object DayAssistant {
     data class Digest(
         val summary: String, val tasks: List<Task>, val people: List<Person>, val questions: List<Question>,
         /** (category, text) facts about the user the AI learned; not stored with the digest. */
-        val facts: List<Pair<String, String>> = emptyList()
+        val facts: List<Pair<String, String>> = emptyList(),
+        /** Things the user said they want or would like to do some day. */
+        val wishes: List<String> = emptyList()
     ) {
         data class Question(val text: String, val options: List<String>)
         data class Task(val text: String, val time: String, val who: String)
@@ -118,7 +122,8 @@ object DayAssistant {
             people = arr("people").let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                 .map { Digest.Person(it.optString("name"), it.optString("about")) } },
             questions = parseQuestions(arr("questions")),
-            facts = arr("facts").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("category") to it.optString("text") } }
+            facts = arr("facts").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("category") to it.optString("text") } },
+            wishes = arr("wishes").let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } }
         )
     }
 
@@ -160,6 +165,8 @@ object DayAssistant {
 
     /** Model for notes and summaries when the key is a Claude key. */
     const val CLAUDE_MODEL = "claude-sonnet-5-5"
+    /** For the many small note requests of a day. */
+    const val CLAUDE_LIGHT = "claude-haiku-5-5"
 
     fun isClaudeKey(apiKey: String) = apiKey.startsWith("sk-ant-")
 
@@ -170,11 +177,11 @@ object DayAssistant {
         return if (from >= 0 && to > from) text.substring(from, to + 1) else text
     }
 
-    private fun claudeChat(apiKey: String, instructions: String, content: String, json: Boolean): String {
+    private fun claudeChat(apiKey: String, instructions: String, content: String, json: Boolean, model: String = CLAUDE_MODEL): String {
         val system = instructions +
             (aboutMe.takeIf { it.isNotBlank() }?.let { "\n\nWhat you know about the user (use it for names, roles and context):\n$it" } ?: "") +
             (if (json) "\n\nAnswer with one JSON object and nothing else." else "")
-        val body = JSONObject().put("model", CLAUDE_MODEL).put("max_tokens", 4096).put("system", system)
+        val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", system)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
         val request = Request.Builder()
             .url("https://api.anthropic.com/v1/messages")
@@ -184,6 +191,7 @@ object DayAssistant {
             .build()
         http.newCall(request).execute().use { res ->
             val text = res.body?.string().orEmpty()
+            if (res.code == 404 && model != CLAUDE_MODEL) return claudeChat(apiKey, instructions, content, json)
             if (!res.isSuccessful) {
                 val reason = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrNull()
                 throw IOException("Claude HTTP ${res.code}" + (reason?.let { ": $it" } ?: ""))
@@ -193,8 +201,8 @@ object DayAssistant {
         }
     }
 
-    private fun chat(apiKey: String, instructions: String, content: String, json: Boolean = false): String {
-        if (isClaudeKey(apiKey)) return claudeChat(apiKey, instructions, content, json)
+    private fun chat(apiKey: String, instructions: String, content: String, json: Boolean = false, light: Boolean = false): String {
+        if (isClaudeKey(apiKey)) return claudeChat(apiKey, instructions, content, json, if (light) CLAUDE_LIGHT else CLAUDE_MODEL)
         val body = JSONObject()
             .put("model", MODEL)
             .put("messages", JSONArray()

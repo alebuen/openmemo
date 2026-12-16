@@ -190,7 +190,7 @@ data class AppSettings(
     /** Read in-app AI answers aloud with the phone's text-to-speech (heard in the glasses). */
     val aiSpeakReplies: Boolean = true,
     /** Let the in-app AI see recent notifications (who wrote what) so it can summarize them and draft replies. */
-    val aiSeesNotifications: Boolean = true,
+    val aiSeesNotifications: Boolean = false,
     /** After each in-app AI answer, listen again without a button press; silence, a press or "gracias" ends it. */
     val aiConversation: Boolean = true,
     /** Summarize recorded phone calls and show what is pending with a person when they call. */
@@ -201,7 +201,7 @@ data class AppSettings(
     val aiAllowProactive: Boolean = true,
 
     // Recordings (meetings + all-day), uploaded to the user's storage via the AI service
-    val allDayEnabled: Boolean = false,
+    val allDayEnabled: Boolean = true,
     /** true = the glasses' own recording ("Memo Memory", Ogg Opus over the audio channel); false = phone mic. */
     val allDayUseGlassesMic: Boolean = true,
     val meetingUseGlassesMic: Boolean = true,
@@ -343,14 +343,14 @@ class SettingsStore(context: Context) {
             claudeModel = prefs.getString("ai_claude_model_v1", d.claudeModel) ?: d.claudeModel,
             geminiModel = prefs.getString("ai_gemini_model_v1", d.geminiModel) ?: d.geminiModel,
             aiSpeakReplies = prefs.getBoolean("ai_speak_replies_v1", d.aiSpeakReplies),
-            aiSeesNotifications = prefs.getBoolean("ai_sees_notifs_v1", d.aiSeesNotifications),
+            aiSeesNotifications = prefs.getBoolean("ai_sees_notifs_v2", d.aiSeesNotifications),
             aiConversation = prefs.getBoolean("ai_conversation_v1", d.aiConversation),
             callNotes = prefs.getBoolean("call_notes_v1", d.callNotes),
             aiPlayVoice = prefs.getBoolean("ai_play_voice_v1", d.aiPlayVoice),
             aiShowText = prefs.getBoolean("ai_show_text_v1", d.aiShowText),
             aiWorkingChime = prefs.getBoolean("ai_working_chime_v1", d.aiWorkingChime),
             aiAllowProactive = prefs.getBoolean("ai_allow_proactive_v1", d.aiAllowProactive),
-            allDayEnabled = prefs.getBoolean("allday_enabled_v2", d.allDayEnabled),
+            allDayEnabled = prefs.getBoolean("allday_enabled_v3", d.allDayEnabled),
             allDayUseGlassesMic = prefs.getBoolean("allday_glasses_builtin_v2", d.allDayUseGlassesMic),
             meetingUseGlassesMic = prefs.getBoolean("meeting_glasses_mic_v1", d.meetingUseGlassesMic),
             dailySummaryTime = prefs.getString("daily_summary_time_v1", d.dailySummaryTime) ?: d.dailySummaryTime,
@@ -426,14 +426,14 @@ class SettingsStore(context: Context) {
             putString("ai_claude_model_v1", s.claudeModel)
             putString("ai_gemini_model_v1", s.geminiModel)
             putBoolean("ai_speak_replies_v1", s.aiSpeakReplies)
-            putBoolean("ai_sees_notifs_v1", s.aiSeesNotifications)
+            putBoolean("ai_sees_notifs_v2", s.aiSeesNotifications)
             putBoolean("ai_conversation_v1", s.aiConversation)
             putBoolean("call_notes_v1", s.callNotes)
             putBoolean("ai_play_voice_v1", s.aiPlayVoice)
             putBoolean("ai_show_text_v1", s.aiShowText)
             putBoolean("ai_working_chime_v1", s.aiWorkingChime)
             putBoolean("ai_allow_proactive_v1", s.aiAllowProactive)
-            putBoolean("allday_enabled_v2", s.allDayEnabled)
+            putBoolean("allday_enabled_v3", s.allDayEnabled)
             putBoolean("allday_glasses_builtin_v2", s.allDayUseGlassesMic)
             putBoolean("meeting_glasses_mic_v1", s.meetingUseGlassesMic)
             putString("daily_summary_time_v1", s.dailySummaryTime)

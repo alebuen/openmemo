@@ -110,6 +110,11 @@ class OpenMemoApp : Application() {
         transcriptions.onRecordingTranscribed = { meta, transcript ->
             if (meta.kind == com.openmemo.glasses.service.RecordingKind.CALL) callMemory.onCallTranscribed(meta, transcript)
         }
+        com.openmemo.glasses.transcription.MemoryBudget.file = java.io.File(filesDir, "memory-budget.json")
+        transcriptions.mayRunMemoryNow = {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            cm != null && cm.activeNetwork != null && !cm.isActiveNetworkMetered
+        }
         dayNotes.backfill()
         transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
