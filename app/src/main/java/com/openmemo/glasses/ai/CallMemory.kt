@@ -125,7 +125,6 @@ class CallMemory(
     }
 
     /** Lines for the in-app AI: what is pending with whom ("" when nothing is). */
-    @Synchronized
     /** The people called since [sinceMs], newest first (for the daily email). */
     @Synchronized
     fun callsSince(sinceMs: Long): List<CallContact> =
@@ -141,6 +140,7 @@ class CallMemory(
         return last + c.pending.take(4).map { "• $it" }
     }
 
+    @Synchronized
     fun contextText(): String {
         val open = contacts.values.filter { it.pending.isNotEmpty() || it.lastSummary.isNotBlank() }
             .sortedByDescending { it.lastCallMs }.take(MAX_CONTEXT_CONTACTS)
