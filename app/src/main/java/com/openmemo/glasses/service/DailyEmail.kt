@@ -28,8 +28,12 @@ class DailyEmail(private val app: OpenMemoApp) {
     fun address(): String = app.secretStore.googleSecret("mail_user")
     fun configured(): Boolean = address().isNotEmpty() && app.secretStore.googleSecret("mail_pass").isNotEmpty()
 
-    fun save(address: String, appPassword: String) {
+    /** Where the mail goes: another address when one is set, else the Gmail account itself. */
+    fun recipient(): String = app.secretStore.googleSecret("mail_to").ifEmpty { address() }
+
+    fun save(address: String, appPassword: String, sendTo: String = "") {
         app.secretStore.setGoogleSecret("mail_user", address.trim())
+        app.secretStore.setGoogleSecret("mail_to", sendTo.trim())
         if (appPassword.isNotBlank()) app.secretStore.setGoogleSecret("mail_pass", appPassword.replace(" ", ""))
     }
 
@@ -61,7 +65,7 @@ class DailyEmail(private val app: OpenMemoApp) {
         val body = body(dayStart)
         return withContext(Dispatchers.IO) {
             runCatching {
-                send(address(), app.secretStore.googleSecret("mail_pass"), address(), "OpenMemo · $date", body)
+                send(address(), app.secretStore.googleSecret("mail_pass"), recipient(), "OpenMemo · $date", body)
             }.fold(
                 { DebugLog.line("APP", "Daily email sent (${body.length} chars)"); null },
                 { DebugLog.line("APP", "Daily email failed: ${it.message}"); it.message ?: "failed" }

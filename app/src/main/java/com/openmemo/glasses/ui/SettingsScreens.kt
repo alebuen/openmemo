@@ -755,25 +755,28 @@ private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Un
 private fun DailyEmailFields(app: OpenMemoApp) {
     var address by remember { mutableStateOf(app.dailyEmail.address()) }
     var password by remember { mutableStateOf("") }
+    var sendTo by remember { mutableStateOf(app.secretStore.googleSecret("mail_to")) }
     var status by remember { mutableStateOf(if (app.dailyEmail.configured()) "Saved. Sent every day after 21:00." else "Not set up") }
     val scope = rememberCoroutineScope()
     Text("Daily email (the day's summary, tasks, wishes and calls to your own Gmail)", color = TextPrimary, fontSize = 14.sp,
         modifier = Modifier.padding(top = 10.dp))
     OutlinedTextField(value = address, onValueChange = { address = it }, singleLine = true,
-        label = { Text("Gmail address") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        label = { Text("Gmail account that sends it") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+    OutlinedTextField(value = sendTo, onValueChange = { sendTo = it }, singleLine = true,
+        label = { Text("Send to (empty = the same Gmail)") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
     OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
         label = { Text(if (app.dailyEmail.configured()) "App password (saved, type to replace)" else "Gmail app password (16 letters)") },
         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(enabled = address.isNotBlank(), onClick = {
-            app.dailyEmail.save(address, password)
+            app.dailyEmail.save(address, password, sendTo)
             password = ""
             status = if (app.dailyEmail.configured()) "Saved. Sent every day after 21:00." else "The app password is missing"
         }) { Text("Save") }
         Spacer(Modifier.width(8.dp))
         Button(enabled = app.dailyEmail.configured(), onClick = {
             status = "Building today's email (about a minute)…"
-            scope.launch { status = app.dailyEmail.sendNow()?.let { "Not sent: $it" } ?: "Sent ✓ check your inbox" }
+            scope.launch { status = app.dailyEmail.sendNow()?.let { "Not sent: $it" } ?: "Sent ✓ to ${app.dailyEmail.recipient()}" }
         }) { Text("Send now") }
     }
     Text(status, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
