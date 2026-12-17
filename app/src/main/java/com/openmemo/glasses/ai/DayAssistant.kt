@@ -39,7 +39,14 @@ object DayAssistant {
             "who said what that matters, ideas, problems, anything the user would want to look up. Skip small talk, " +
             "greetings, TV/radio/music/podcasts/background, and speech-recognition nonsense. Write each item as one short line " +
             "\"- [HH:mm] …\" (the excerpt's time) in the language that was spoken. If nothing is worth keeping, " +
-            "answer exactly NONE."
+            "answer exactly NONE. " +
+            "The transcript comes from a microphone far from the speakers: it has wrong and missing words and does not " +
+            "say who speaks. So: write only what the words clearly say. Never join separate fragments into a claim " +
+            "nobody made. For every number, keep the claim it belongs to as it was said: what exactly it counts, and " +
+            "whether it is a fact, an estimate, a goal or a plan; when the words don't make that clear, quote the " +
+            "phrase literally in quotation marks instead of interpreting it. Put (?) after a name, number or " +
+            "statement you are not sure of. Do not guess who said something. Spell names and brands as in what you " +
+            "know about the user when they sound alike."
 
     /** Blocking; run off the main thread. Returns the answer text. [timeline] is the user's view of the day, if any. */
     fun ask(apiKey: String, title: String, transcript: String, question: String, timeline: String = ""): String =
@@ -80,6 +87,9 @@ object DayAssistant {
             "details they added, what they marked important or not) and their answers to your earlier questions. Answer " +
             "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
             "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}], \"wishes\": [string]}. " +
+            "The notes come from imperfect speech recognition. Keep every (?) and every literal quotation as they are; do not " +
+            "turn them into plain facts. Never merge two notes into a claim that neither makes, and keep plans, goals and " +
+            "estimates worded as such. Prefer leaving something out to stating it wrongly. " +
             "wishes: things the user said they want, wish for, or would like to buy, do, visit or try some day (not tasks with a " +
             "date), each as one short line in the language it was said; none when nothing like that was said. " +
             "facts: lasting facts about the user's life learned from this day and the answers that are not already in what you " +

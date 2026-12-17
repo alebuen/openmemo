@@ -23,10 +23,11 @@ object CloudSpeechToText {
     /** Builds the HTTP request; [language] is a tag like "en-US" or "auto". */
     fun buildRequest(
         provider: SpeechProvider, customUrl: String, apiKey: String, language: String, audio: ByteArray,
-        fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe"
+        fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe",
+        precise: Boolean = false
     ): Request {
         val lang = if (language == "auto") "" else language.substringBefore('-')
-        if (provider == SpeechProvider.GEMINI) return geminiRequest(apiKey, lang, audio, mime)
+        if (provider == SpeechProvider.GEMINI) return geminiRequest(apiKey, lang, audio, mime, precise)
         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, audio.toRequestBody(mime.toMediaType()))
         val request = Request.Builder()
@@ -55,7 +56,24 @@ object CloudSpeechToText {
     /** Gemini takes the audio inside the request; larger clips would need its file upload API. */
     const val GEMINI_MAX_AUDIO_BYTES = 14 * 1024 * 1024
 
-    fun geminiPrompt(lang: String): String =
+    /** The better (dearer) Gemini model, for calls and meetings: short and worth getting right. */
+    const val GEMINI_PRECISE_MODEL = "gemini-3.8-flash"
+
+    /** The same sentence said three or more times in a row is the model looping, not speech: keep two. */
+    fun collapseRepeats(text: String): String {
+        val out = ArrayList<String>()
+        var last = ""
+        var run = 0
+        text.split(Regex("(?<=[.!?…])\\s+|\\n+")).forEach { piece ->
+            val key = piece.trim().lowercase()
+            if (key.isEmpty()) return@forEach
+            if (key == last) run++ else { last = key; run = 1 }
+            if (run <= 2) out.add(piece.trim())
+        }
+        return out.joinToString(" ")
+    }
+
+    fun geminiPrompt(lang: String, hint: String = ""): String =
         "Transcribe this audio word for word. " +
             (when (lang) {
                 "" -> "The speakers mix Spanish (Mexico) and English, often in the same sentence. Write each part in the language it was spoken in. "
@@ -64,17 +82,28 @@ object CloudSpeechToText {
                 else -> "The main language code is $lang. "
             }) +
             "Do not translate, summarize, add timestamps, speaker labels or comments. " +
+            "Where a passage cannot be understood, write [inaudible] instead of guessing words. " +
+            (if (hint.isBlank()) "" else "For spelling only, these names and terms may be said (never write one that was not said): $hint. ") +
             "If there is no intelligible speech, answer with an empty line."
 
-    private fun geminiRequest(apiKey: String, lang: String, audio: ByteArray, mime: String): Request {
+    private fun geminiRequest(apiKey: String, lang: String, audio: ByteArray, mime: String, precise: Boolean = false): Request {
         if (audio.size > GEMINI_MAX_AUDIO_BYTES) throw IOException("Recording part too large for Gemini (${audio.size / (1024 * 1024)} MB); use shorter parts")
         val parts = org.json.JSONArray()
-            .put(JSONObject().put("text", geminiPrompt(lang)))
+            .put(JSONObject().put("text", geminiPrompt(lang, DayAssistant.aboutMe.replace('\n', ';').take(1200))))
             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", mime).put("data", java.util.Base64.getEncoder().encodeToString(audio))))
         val body = JSONObject()
             .put("contents", org.json.JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put("generationConfig", JSONObject().put("temperature", 0))
-        return Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent")
+        // A transcript can't be much longer than its audio: a ceiling stops a looping model early.
+        val seconds = when {
+            mime.contains("wav") -> audio.size / 32_000
+            mime.contains("ogg") || mime.contains("opus") -> audio.size / 2_000
+            else -> 0
+        }
+        val config = JSONObject().put("temperature", 0)
+        if (seconds > 0) config.put("maxOutputTokens", seconds * 12 + 2048)
+        body.put("generationConfig", config)
+        val model = if (precise) GEMINI_PRECISE_MODEL else GEMINI_MODEL
+        return Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .header("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
@@ -114,10 +143,13 @@ object CloudSpeechToText {
     fun transcribe(
         provider: SpeechProvider, customUrl: String, apiKey: String, language: String, audio: ByteArray,
         fileName: String = "speech.wav", mime: String = "audio/wav", openAiModel: String = "gpt-4o-mini-transcribe",
-        live: Boolean = false
+        live: Boolean = false, precise: Boolean = false
     ): String {
-        (if (live) liveHttp else http).newCall(buildRequest(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel)).execute().use { res ->
+        (if (live) liveHttp else http).newCall(buildRequest(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, precise)).execute().use { res ->
             val body = res.body?.string().orEmpty()
+            if (res.code == 404 && provider == SpeechProvider.GEMINI && precise) {
+                return transcribe(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, live, precise = false)
+            }
             if (res.code == 404 && provider == SpeechProvider.GEMINI && geminiIndex < GEMINI_MODELS.size - 1) {
                 geminiIndex++
                 return transcribe(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, live)
@@ -126,7 +158,7 @@ object CloudSpeechToText {
                 val reason = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrNull()
                 throw IOException("speech service HTTP ${res.code}" + (reason?.let { ": ${it.take(120)}" } ?: ""))
             }
-            if (provider == SpeechProvider.GEMINI) return DirectAi.textOfGemini(JSONObject(body)).trim()
+            if (provider == SpeechProvider.GEMINI) return collapseRepeats(DirectAi.textOfGemini(JSONObject(body)).trim())
             return JSONObject(body).optString("text").trim()
         }
     }

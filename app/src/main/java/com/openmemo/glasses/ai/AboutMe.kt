@@ -34,6 +34,18 @@ class AboutMe(context: Context) {
     }
 
     @Synchronized
+    /** Several facts at once, one per line; a line may start with a category ("WORK: ..."), else it goes to Other. */
+    fun addMany(text: String): Int {
+        val known = _facts.value.map { it.text.lowercase() }.toSet()
+        val fresh = text.lines().map { it.trim().trimStart('-', '*', ' ') }.filter { it.isNotEmpty() }.mapNotNull { line ->
+            val cat = Category.entries.firstOrNull { line.startsWith(it.name + ":", ignoreCase = true) }
+            val body = if (cat != null) line.substring(cat.name.length + 1).trim() else line
+            if (body.isEmpty() || body.lowercase() in known) null else Fact(UUID.randomUUID().toString(), cat ?: Category.OTHER, body)
+        }
+        if (fresh.isNotEmpty()) change { it + fresh }
+        return fresh.size
+    }
+
     fun add(category: Category, text: String) = change { it + Fact(UUID.randomUUID().toString(), category, text.trim()) }
 
     @Synchronized

@@ -207,7 +207,7 @@ class TranscriptionManager(
         val useCloud = s.transcriptionEngine == TranscriptionEngine.CLOUD || longEnoughForCloud
         val cancel = AtomicBoolean(false).also { cancelCurrent = it }
         val started = System.currentTimeMillis()
-        runCatching { if (useCloud) cloud(id, parts, s.transcriptionCloud, s.transcriptionLanguage) else phone(id, parts, s.transcriptionModelId, s.transcriptionLanguage, cancel) }
+        runCatching { if (useCloud) cloud(id, parts, s.transcriptionCloud, s.transcriptionLanguage, precise = true) else phone(id, parts, s.transcriptionModelId, s.transcriptionLanguage, cancel) }
             .onSuccess { text ->
                 if (cancel.get()) return setStatus(id, null)
                 recordings.attachTranscript(id, text.ifBlank { "(no speech found)" })
@@ -251,7 +251,7 @@ class TranscriptionManager(
         }
     }
 
-    private fun cloud(id: String, parts: List<File>, provider: SpeechProvider, language: String): String {
+    private fun cloud(id: String, parts: List<File>, provider: SpeechProvider, language: String, precise: Boolean = false): String {
         val s = settingsStore.settings.value
         val key = secrets.speechApiKey(provider)
         check(provider == SpeechProvider.CUSTOM || key.isNotEmpty()) { "Add your ${provider.label} key in Settings → AI service → Speech to text" }
@@ -260,7 +260,7 @@ class TranscriptionManager(
             setStatus(id, "Sending part ${i + 1}/${parts.size} to ${provider.label}…")
             val text = CloudSpeechToText.transcribe(
                 provider, s.speechCustomUrl, key, language, part.readBytes(),
-                fileName = part.name, mime = com.openmemo.glasses.service.RecordingManager.audioMimeType(part), openAiModel = "gpt-4o-transcribe"
+                fileName = part.name, mime = com.openmemo.glasses.service.RecordingManager.audioMimeType(part), openAiModel = "gpt-4o-transcribe", precise = precise
             )
             if (parts.size > 1) "— Part ${i + 1} —\n$text\n" else text
         }.joinToString("\n")

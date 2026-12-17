@@ -43,6 +43,17 @@ fun AboutMeSettings(app: OpenMemoApp) {
             "note, summary and answer about your day, and suggests new facts it learns for you to confirm.",
         color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
     )
+    var paste by remember { mutableStateOf("") }
+    var pasted by remember { mutableStateOf("") }
+    OutlinedTextField(paste, { paste = it }, minLines = 2, maxLines = 8, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        label = { Text("Paste several facts, one per line (WORK: …, PEOPLE: …)") })
+    Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(enabled = paste.isNotBlank(), onClick = {
+            pasted = "Added ${app.aboutMe.addMany(paste)} facts"
+            paste = ""
+        }) { Text("Add all") }
+        Text(pasted, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+    }
     FactSuggestions(app)
     AboutMe.Category.entries.forEach { cat ->
         val inCat = facts.filter { it.category == cat && !it.suggested }
