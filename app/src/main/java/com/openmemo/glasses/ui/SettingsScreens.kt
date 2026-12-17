@@ -443,6 +443,11 @@ private fun AiServiceSettings(app: OpenMemoApp) {
             app.settingsStore.update { it.copy(callNotes = v) }
         }
         RowDivider()
+        ChoiceRow("Notes on the glasses' call screen", listOf(0, 1, 2), s.callScreenMode,
+            label = { when (it) { 0 -> "As text"; 1 -> "As lines"; else -> "Off" } }) { v ->
+            app.settingsStore.update { it.copy(callScreenMode = v) }
+        }
+        RowDivider()
         SwitchRow("Keep listening after each answer", s.aiConversation,
             subtitle = "A conversation without pressing again. It ends when you stay quiet, long-press, or say \"gracias\".") { v ->
             app.settingsStore.update { it.copy(aiConversation = v) }
@@ -671,6 +676,7 @@ private fun RecordingSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Unit) 
                     com.openmemo.glasses.transcription.MemoryBudget.spentUsd(), com.openmemo.glasses.transcription.MemoryBudget.CAP_USD),
             color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)
         )
+        DailyEmailFields(app)
         RowDivider()
         ChoiceRow("Part length", listOf(5, 10, 15, 30), s.recorderChunkMinutes, label = { "$it min" },
             subtitle = "Recordings upload part by part") { v ->
@@ -745,6 +751,34 @@ private fun TranscriptionSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Un
  * API key for a cloud speech provider (shared with Settings → AI service → Speech to text), with a live
  * check that the provider accepts it. Saving a working key retries the parts that waited for it.
  */
+@Composable
+private fun DailyEmailFields(app: OpenMemoApp) {
+    var address by remember { mutableStateOf(app.dailyEmail.address()) }
+    var password by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf(if (app.dailyEmail.configured()) "Saved. Sent every day after 21:00." else "Not set up") }
+    val scope = rememberCoroutineScope()
+    Text("Daily email (the day's summary, tasks, wishes and calls to your own Gmail)", color = TextPrimary, fontSize = 14.sp,
+        modifier = Modifier.padding(top = 10.dp))
+    OutlinedTextField(value = address, onValueChange = { address = it }, singleLine = true,
+        label = { Text("Gmail address") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+    OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
+        label = { Text(if (app.dailyEmail.configured()) "App password (saved, type to replace)" else "Gmail app password (16 letters)") },
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(enabled = address.isNotBlank(), onClick = {
+            app.dailyEmail.save(address, password)
+            password = ""
+            status = if (app.dailyEmail.configured()) "Saved. Sent every day after 21:00." else "The app password is missing"
+        }) { Text("Save") }
+        Spacer(Modifier.width(8.dp))
+        Button(enabled = app.dailyEmail.configured(), onClick = {
+            status = "Building today's email (about a minute)…"
+            scope.launch { status = app.dailyEmail.sendNow()?.let { "Not sent: $it" } ?: "Sent ✓ check your inbox" }
+        }) { Text("Send now") }
+    }
+    Text(status, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+}
+
 @Composable
 private fun CloudKeyField(app: OpenMemoApp, provider: SpeechProvider) {
     var key by remember(provider) { mutableStateOf("") }

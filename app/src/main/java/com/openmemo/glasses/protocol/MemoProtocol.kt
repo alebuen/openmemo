@@ -54,6 +54,17 @@ object MemoProtocol {
     /** The official app sends this when a call starts, before it records the call audio (0x0E/0x13, no fields). */
     fun startCallAudio() = DataPackage(SVC_STORAGE, 0x13, emptyList())
 
+    /**
+     * What the official app's "Call Memory assistant" sends for the glasses' own call screen (0x0E/0x10, one
+     * JSON field). The keys come from the official app's strings (phone_number, contact_name, glass_summary);
+     * whether the summary is a text or a list is not known, so both can be tried ([asLines]).
+     */
+    fun callMemorySummary(number: String, name: String, lines: List<String>, asLines: Boolean): DataPackage {
+        val json = org.json.JSONObject().put("phone_number", number).put("contact_name", name)
+        if (asLines) json.put("glass_summary", org.json.JSONArray(lines)) else json.put("glass_summary", lines.joinToString("\n"))
+        return DataPackage(SVC_STORAGE, 0x10, listOf(TlvField.json(json.toString())))
+    }
+
     /** Stops call audio (0x0E/0x0D [Int8 0]), as the official app does when the call ends. */
     fun stopCallAudio() = DataPackage(SVC_STORAGE, 0x0D, listOf(TlvField.int8(0)))
 

@@ -126,6 +126,21 @@ class CallMemory(
 
     /** Lines for the in-app AI: what is pending with whom ("" when nothing is). */
     @Synchronized
+    /** The people called since [sinceMs], newest first (for the daily email). */
+    @Synchronized
+    fun callsSince(sinceMs: Long): List<CallContact> =
+        contacts.values.filter { it.lastCallMs >= sinceMs }.sortedByDescending { it.lastCallMs }
+
+    /** Lines for the glasses' call screen about [name] (or their number), empty when nothing is known. */
+    @Synchronized
+    fun callScreenLines(name: String, number: String): List<String> {
+        val c = contacts[keyOf(name)] ?: contacts[keyOf(number)] ?: return emptyList()
+        val last = if (c.lastSummary.isBlank()) emptyList() else listOf(
+            SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(c.lastCallMs)) + ": " + c.lastSummary.take(160)
+        )
+        return last + c.pending.take(4).map { "• $it" }
+    }
+
     fun contextText(): String {
         val open = contacts.values.filter { it.pending.isNotEmpty() || it.lastSummary.isNotBlank() }
             .sortedByDescending { it.lastCallMs }.take(MAX_CONTEXT_CONTACTS)

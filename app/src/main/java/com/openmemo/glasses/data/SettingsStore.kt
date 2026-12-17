@@ -175,6 +175,8 @@ data class AppSettings(
 
     // All-Day Recording
     val recorderChunkMinutes: Int = 10,
+    /** Past-call notes on the glasses' call screen: 0 = as text, 1 = as lines, 2 = off. */
+    val callScreenMode: Int = 0,
     val recorderUseBluetoothMic: Boolean = true,
 
     // App layout
@@ -331,6 +333,7 @@ class SettingsStore(context: Context) {
             disabledVoiceCommands = prefs.getStringSet("cmd_disabled", null).orEmpty()
                 .mapNotNull { n -> com.openmemo.glasses.ai.VoiceCommand.entries.firstOrNull { it.name == n } }.toSet(),
             recorderChunkMinutes = prefs.getInt("rec_chunk_min", d.recorderChunkMinutes),
+            callScreenMode = prefs.getInt("call_screen_mode", d.callScreenMode),
             recorderUseBluetoothMic = prefs.getBoolean("rec_bt_mic", d.recorderUseBluetoothMic),
             tabs = prefs.getString("tabs_v1", null)?.let { raw ->
                 val saved = raw.split(",").mapNotNull { n -> AppTab.entries.firstOrNull { it.name == n.replace("GUITAR", "APPS") } }
@@ -417,6 +420,7 @@ class SettingsStore(context: Context) {
             putBoolean("tx_auto", s.autoTranscribe)
             putStringSet("cmd_disabled", s.disabledVoiceCommands.map { it.name }.toSet())
             putInt("rec_chunk_min", s.recorderChunkMinutes)
+            putInt("call_screen_mode", s.callScreenMode)
             putBoolean("rec_bt_mic", s.recorderUseBluetoothMic)
             putString("tabs_v1", s.tabs.joinToString(",") { it.name })
             putBoolean("tab_day_offered", true)

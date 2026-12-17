@@ -86,6 +86,8 @@ sealed class GlassesEvent {
     data class WearState(val worn: Boolean) : GlassesEvent()
     /** 0x01/0x30: a phone call through the glasses; [state] 1 = started, 2 = ended (seen on the glasses). */
     data class PhoneCall(val state: Int) : GlassesEvent()
+    /** The glasses say who the call is with (0x0E/0x0F). */
+    data class CallerInfo(val name: String, val number: String) : GlassesEvent()
     /**
      * 0x0E/0x30: the glasses hold a stored recording (repeated every ~6 s until downloaded).
      * [type] 1 = phone call, 2 = Memo Memory; times are Unix seconds.
@@ -657,6 +659,12 @@ class GlassesTransport(
                         )
                     )
                     0x32 -> _events.tryEmit(GlassesEvent.StoredRecordingDone(f.firstOrNull()?.asUint8() ?: -1))
+                    0x0F -> f.firstOrNull { it.type != 0x06 }?.let { field ->
+                        runCatching {
+                            val o = org.json.JSONObject(field.asUtf8())
+                            _events.tryEmit(GlassesEvent.CallerInfo(o.optString("contact_name"), o.optString("phone_number")))
+                        }
+                    }
                     // "Hi Memo": the glasses announce their wake word with 0x0E/0x0A [1] (and [2] when their own
                     // assistant gives up); no 0x0C/0x20 follows. Seen in one packet log from a MemoMind One on
                     // firmware 1.0.4.x, so it is tied to the "Glasses wake word" switch and can be turned off.

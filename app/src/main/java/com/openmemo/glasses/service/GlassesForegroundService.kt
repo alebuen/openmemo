@@ -235,6 +235,15 @@ class GlassesForegroundService : Service() {
                         handleGlassesLongPress(app)
                     }
                     is GlassesEvent.WearState -> if (!event.worn) app.assistant.silence()
+                    is GlassesEvent.CallerInfo -> {
+                        lastCaller = event
+                        sendCallScreen(app, "caller named")
+                    }
+                    is GlassesEvent.PhoneCall -> when (event.state) {
+                        1 -> sendCallScreen(app, "call answered")
+                        2 -> lastCaller = null
+                        else -> Unit
+                    }
                     is GlassesEvent.UserTap, is GlassesEvent.TeleprompterPageTurn -> handleGlassesClick(app)
                     is GlassesEvent.ShortcutPressed -> handleShortcut(app, event.shortcutId)
                     is GlassesEvent.MemoMemoryRequest -> {
@@ -282,6 +291,27 @@ class GlassesForegroundService : Service() {
     @Volatile private var lastTriggerMs = 0L
 
     /** A single temple click while the assistant (ours or Gemini) is doing something: stop it all, start nothing. */
+    private var lastCaller: GlassesEvent.CallerInfo? = null
+
+    /** Past-call notes for the glasses' own call screen (0x0E/0x10), when the caller is known. */
+    private fun sendCallScreen(app: OpenMemoApp, why: String) {
+        val caller = lastCaller ?: return
+        val s = app.settingsStore.settings.value
+        if (!s.callNotes || s.callScreenMode == 2) return
+        val lines = app.callMemory.callScreenLines(caller.name, caller.number)
+        if (lines.isEmpty()) {
+            app.transport.note("Call screen: nothing saved about this caller ($why)")
+            return
+        }
+        scope.launch {
+            val ack = app.transport.sendAckTracked(
+                MemoProtocol.callMemorySummary(caller.number, caller.name, lines, asLines = s.callScreenMode == 1), timeoutMs = 3000L
+            )
+            val status = ack?.bodyFields?.firstOrNull()?.asUint8()
+            app.transport.note("Call screen: sent ${lines.size} lines as ${if (s.callScreenMode == 1) "list" else "text"} ($why), glasses answered ${status ?: "nothing"}")
+        }
+    }
+
     private fun handleGlassesClick(app: OpenMemoApp) {
         if (com.openmemo.glasses.ai.GlassesDisplayOwner.busyWith != null) return // the Prompter turns pages with clicks
         val geminiOpen = PhoneAssistant.recentlyLaunched()

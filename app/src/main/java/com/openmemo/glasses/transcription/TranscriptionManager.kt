@@ -83,6 +83,7 @@ class TranscriptionManager(
      * so what was just said shows up next even with a backlog of older days.
      */
     private fun nextJob(): Job? = synchronized(pending) {
+        if (System.currentTimeMillis() < holdUntilMs) return null // the service refused (quota, payment): wait
         val job = pending.firstOrNull { it is Job.Recording }
             ?: (if (partsAllowed()) pending.filterIsInstance<Job.Part>().maxByOrNull { partStartMs(it.file) } else null)
         job?.also { pending.remove(it) }
@@ -127,6 +128,12 @@ class TranscriptionManager(
         var audioSec = file.length() / 2100 // Opus at 16 kbit/s
         if (toCloud) {
             val samples = runCatching { AudioDecoder.decode(file) }.getOrNull()
+            if (samples == null && file.length() < 4000 || samples != null && samples.size < AudioDecoder.SAMPLE_RATE) {
+                // Nothing in it (a part cut short): sending it only earns an error, every minute, for ever.
+                runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} is empty, skipped") }
+                recordings.markPartTranscribed(id, file)
+                return
+            }
             if (samples != null) {
                 audioSec = (samples.size / AudioDecoder.SAMPLE_RATE).toLong()
                 val share = MemoryBudget.speechShare(samples)
@@ -152,9 +159,19 @@ class TranscriptionManager(
         }.onFailure { e ->
             Log.w(TAG, "$id ${file.name} transcription failed: ${e.message}")
             setStatus(id, "Transcription failed: ${e.message}")
-            if (e.message?.contains("HTTP 429") == true) {
-                holdUntilMs = System.currentTimeMillis() + 60 * 60_000L
-                runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: the speech service is out of quota; trying again in an hour (audio kept)") }
+            val http = Regex("HTTP (\\d{3})").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            when (http) {
+                400, 413, 415, 422 -> {
+                    // The service rejects this audio itself; asking again changes nothing.
+                    runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} rejected (${e.message?.take(120)}), skipped; audio kept") }
+                    recordings.markPartTranscribed(id, file)
+                    return@onFailure
+                }
+                401, 402, 403, 429 -> {
+                    holdUntilMs = System.currentTimeMillis() + 60 * 60_000L
+                    runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: the speech service refused (HTTP $http); trying again in an hour (audio kept)") }
+                }
+                else -> runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} failed: ${e.message?.take(120)}") }
             }
             if (e is java.io.IOException) retryLater()
         }

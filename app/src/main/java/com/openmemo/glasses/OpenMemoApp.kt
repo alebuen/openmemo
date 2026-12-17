@@ -58,6 +58,7 @@ class OpenMemoApp : Application() {
     lateinit var commandClassifier: com.openmemo.glasses.ai.GemmaCommandClassifier
         private set
     lateinit var callMemory: com.openmemo.glasses.ai.CallMemory
+    lateinit var dailyEmail: com.openmemo.glasses.service.DailyEmail
     lateinit var assistant: AssistantController
         private set
     lateinit var audioLink: com.openmemo.glasses.bluetooth.GlassesAudioLink
@@ -115,6 +116,8 @@ class OpenMemoApp : Application() {
             val cm = getSystemService(android.net.ConnectivityManager::class.java)
             cm != null && cm.activeNetwork != null && !cm.isActiveNetworkMetered
         }
+        dailyEmail = com.openmemo.glasses.service.DailyEmail(this)
+        dailyEmail.start(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default))
         dayNotes.backfill()
         transcriptions.resumePending() // Memo Memory parts left untranscribed by a restart
         if (settingsStore.settings.value.commandMatcher == com.openmemo.glasses.data.CommandMatcher.GEMMA && commandClassifier.isInstalled()) {
