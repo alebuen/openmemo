@@ -47,8 +47,6 @@ class OpenMemoApp : Application() {
     lateinit var dayNotes: com.openmemo.glasses.ai.DayNotes
     lateinit var dayTimeline: com.openmemo.glasses.service.DayTimeline
     lateinit var dayDigests: com.openmemo.glasses.ai.DayDigests
-    /** Runs a [com.openmemo.glasses.data.GlassesShortcut] by id (set by the foreground service; the ring remote uses it). */
-    @Volatile var runShortcut: ((Int) -> Unit)? = null
     lateinit var aboutMe: com.openmemo.glasses.ai.AboutMe
     lateinit var memoryAgent: com.openmemo.glasses.ai.MemoryAgent
     lateinit var driveSync: com.openmemo.glasses.storage.DriveSync
@@ -101,9 +99,9 @@ class OpenMemoApp : Application() {
         dayNotes = com.openmemo.glasses.ai.DayNotes(recordings, secretStore)
         dayTimeline = com.openmemo.glasses.service.DayTimeline(this, recordings)
         dayDigests = com.openmemo.glasses.ai.DayDigests(recordings, secretStore, dayTimeline, aboutMe)
-        dayNotes.onNotesChanged = dayDigests::onNotesChanged
         transcriptions.onBlockAdded = dayNotes::onBlock
         callMemory = com.openmemo.glasses.ai.CallMemory(dataRoot, settingsStore, secretStore, recordings)
+        recordings.onCallFiled = callMemory::noteCaller
         com.openmemo.glasses.service.AppCalls.ongoing = {
             // A voice turn also puts the phone in call audio mode: that is not a call.
             callMemory.callInProgress() && voiceAi.state.value.phase != com.openmemo.glasses.ai.VoiceAiPhase.LISTENING

@@ -67,6 +67,8 @@ data class GlassesStatus(
     val batteryPercent: Int? = null,
     val isWearing: Boolean? = null,
     val firmwareVersion: String = "",
+    /** Sound profile (eq_mode in the glasses' settings), once they reported it. */
+    val eqMode: Int? = null,
     val shortcutSlots: List<Int>? = null, // last 01/06 read from this connection, not phone preferences
     val hebrewUploadStatus: String = "Not uploaded yet",
     val lastError: String = ""
@@ -371,7 +373,7 @@ class GlassesTransport(
                         val readingSettings = f.serviceId == MemoProtocol.SVC_SYSTEM && f.commandId == 0x06
                         // Heartbeat answers come every 15 s: keep them out of the log.
                         val beat = f.serviceId == MemoProtocol.SVC_SYSTEM && f.commandId == 0x01 &&
-                            _status.value.state == ConnectionState.CONNECTED
+                            _status.value.state == ConnectionState.CONNECTED || isMapImage(f.serviceId, f.commandId)
                         if (ev.fullPackage != null) {
                             if (!beat) log(
                                 "RX",
@@ -473,7 +475,7 @@ class GlassesTransport(
                 for ((idx, frame) in frames.withIndex()) {
                     out.write(frame)
                     out.flush()
-                    if (!quiet) log(
+                    if (!quiet && !isMapImage(pkg.serviceId, pkg.commandId)) log(
                         "TX",
                         "svc=0x%02X cmd=0x%02X ev=%d [%d/%d] %dB".format(
                             pkg.serviceId, pkg.commandId, eventId, idx + 1, frames.size, frame.size
@@ -610,6 +612,7 @@ class GlassesTransport(
             _status.update { it.copy(
                 batteryPercent = if (battery in 0..100) battery else it.batteryPercent,
                 firmwareVersion = obj.optString(versionKey, it.firmwareVersion),
+                eqMode = if (obj.has("eq_mode")) obj.optInt("eq_mode") else it.eqMode,
                 isWearing = if (obj.has("wear_state")) obj.optInt("wear_state") == 1 else it.isWearing
             ) }
             if (System.currentTimeMillis() - lastDisplayEditMs >= 3_000L) {
@@ -737,6 +740,9 @@ class GlassesTransport(
 
     /** A line from the app itself in the packet log (Settings → Advanced). */
     fun note(summary: String) = log("APP", summary)
+
+    /** The pictures of Maps navigation, several a second: they filled most of the log. */
+    private fun isMapImage(service: Int, command: Int) = service == 0x06 && (command == 0x03 || command == 0x04)
 
     private fun log(dir: String, summary: String, hex: String = "") {
         Log.i("OpenMemoProto", "[$dir] $summary ${if (hex.isNotEmpty()) "| $hex" else ""}")

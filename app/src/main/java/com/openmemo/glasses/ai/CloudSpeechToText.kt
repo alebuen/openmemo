@@ -100,7 +100,9 @@ object CloudSpeechToText {
             else -> 0
         }
         val config = JSONObject().put("temperature", 0)
-        if (seconds > 0) config.put("maxOutputTokens", seconds * 12 + 2048)
+        // The better model always thinks, and its thinking counts against the ceiling: little of it, and room for it.
+        if (precise) config.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+        if (seconds > 0) config.put("maxOutputTokens", if (precise) (seconds * 15 + 24_000).coerceAtMost(65_536) else seconds * 12 + 2048)
         body.put("generationConfig", config)
         val model = if (precise) GEMINI_PRECISE_MODEL else GEMINI_MODEL
         return Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
@@ -133,6 +135,23 @@ object CloudSpeechToText {
         }
     }
 
+    private fun httpCode(message: String?) =
+        Regex("HTTP (\\d{3})").find(message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+
+    /**
+     * The service refuses the account for now (key, payment, quota, country), not this audio: wait and ask again.
+     * Gemini answers a bad key or missing billing with the same HTTP 400 it uses for bad audio.
+     */
+    fun refusesAccount(message: String?): Boolean = when (httpCode(message)) {
+        401, 402, 403, 429 -> true
+        400 -> Regex("api.?key|billing|location|precondition|quota|credit", RegexOption.IGNORE_CASE).containsMatchIn(message.orEmpty())
+        else -> false
+    }
+
+    /** The service will never take this audio. */
+    fun rejectsAudio(message: String?): Boolean =
+        !refusesAccount(message) && (httpCode(message) in setOf(400, 413, 415, 422) || message.orEmpty().contains("too large"))
+
     /** Accepts a base address (https://host:8448) or the full endpoint. */
     fun transcriptionsUrl(customUrl: String): String {
         val base = customUrl.trim().trimEnd('/')
@@ -155,10 +174,31 @@ object CloudSpeechToText {
                 return transcribe(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, live)
             }
             if (!res.isSuccessful) {
-                val reason = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrNull()
-                throw IOException("speech service HTTP ${res.code}" + (reason?.let { ": ${it.take(120)}" } ?: ""))
+                val reason = runCatching {
+                    JSONObject(body).getJSONObject("error").let { (it.optString("status") + " " + it.getString("message")).trim() }
+                }.getOrNull()
+                val message = "speech service HTTP ${res.code}" + (reason?.let { ": ${it.take(160)}" } ?: "")
+                if (provider == SpeechProvider.GEMINI && precise && rejectsAudio(message)) {
+                    // Perhaps the better model dislikes the request, not the audio: the cheap one has the last word.
+                    com.openmemo.glasses.data.DebugLog.line("APP", "Speech: $GEMINI_PRECISE_MODEL said no (${message.take(120)}); trying $GEMINI_MODEL")
+                    return transcribe(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, live, precise = false)
+                }
+                throw IOException(message)
             }
-            if (provider == SpeechProvider.GEMINI) return collapseRepeats(DirectAi.textOfGemini(JSONObject(body)).trim())
+            if (provider == SpeechProvider.GEMINI) {
+                val answer = JSONObject(body)
+                val text = collapseRepeats(DirectAi.textOfGemini(answer).trim())
+                val end = answer.optJSONArray("candidates")?.optJSONObject(0)?.optString("finishReason").orEmpty()
+                if (end != "STOP" && end.isNotEmpty()) {
+                    com.openmemo.glasses.data.DebugLog.line("APP", "Speech: the answer ended early ($end), ${text.length} chars")
+                    // Nothing or half of it: the cheap model, which does not think, gets a try.
+                    if (precise) {
+                        val other = transcribe(provider, customUrl, apiKey, language, audio, fileName, mime, openAiModel, live, precise = false)
+                        return if (other.length > text.length) other else text
+                    }
+                }
+                return text
+            }
             return JSONObject(body).optString("text").trim()
         }
     }

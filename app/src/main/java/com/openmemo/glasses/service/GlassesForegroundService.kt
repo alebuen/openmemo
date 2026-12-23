@@ -48,6 +48,10 @@ class GlassesForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "openmemo_glasses_link"
         private const val NOTIF_ID = 1001
+        private const val BATTERY_NOTIF_ID = 1002
+        private const val LOW_BATTERY = 20
+        /** Shorter than the time after which a text view must be opened again. */
+        private const val PIN_REFRESH_MS = 12_000L
         const val ACTION_SNAP_GLASSES = "com.openmemo.glasses.ACTION_SNAP_GLASSES"
         const val ACTION_DEBUG_UTTERANCE = "com.openmemo.glasses.DEBUG_UTTERANCE"
         const val ACTION_DEBUG_SHORTCUT = "com.openmemo.glasses.DEBUG_SHORTCUT"
@@ -168,7 +172,6 @@ class GlassesForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
-        (application as OpenMemoApp).runShortcut = { id -> handleShortcut(application as OpenMemoApp, id) }
         startForegroundWithTypes("Standby — tap to connect")
         runCatching {
             ContextCompat.registerReceiver(
@@ -200,9 +203,14 @@ class GlassesForegroundService : Service() {
         val app = application as OpenMemoApp
         // Recording needs this service's microphone foreground type, so it starts here.
         app.recordings.restoreAllDay()
+        // The phone can name the caller after the call has started: send the notes then.
+        app.callMemory.onCallerSeen = {
+            scope.launch { if (callActive && shownFor == null) sendCallScreen(app, "named by the phone") }
+        }
         var lastConnState = ConnectionState.DISCONNECTED
         scope.launch {
             app.transport.status.collect { st ->
+                if (st.state == ConnectionState.CONNECTED) watchBattery(app, st.batteryPercent)
                 if (st.state == ConnectionState.CONNECTED && lastConnState != ConnectionState.CONNECTED) {
                     // Do not replay phone settings here: the glasses own the Quick Menu and Home layout.
                     if (app.settingsStore.settings.value.calendarSyncEnabled) {
@@ -237,11 +245,20 @@ class GlassesForegroundService : Service() {
                     is GlassesEvent.WearState -> if (!event.worn) app.assistant.silence()
                     is GlassesEvent.CallerInfo -> {
                         lastCaller = event
+                        app.callMemory.onGlassesCaller(event.name, event.number)
                         sendCallScreen(app, "caller named")
                     }
                     is GlassesEvent.PhoneCall -> when (event.state) {
-                        1 -> sendCallScreen(app, "call answered")
-                        2 -> lastCaller = null
+                        1 -> {
+                            callActive = true
+                            sendCallScreen(app, "call answered")
+                        }
+                        2 -> {
+                            callActive = false
+                            lastCaller = null
+                            shownFor = null
+                            unpinCallNotes(app)
+                        }
                         else -> Unit
                     }
                     is GlassesEvent.UserTap, is GlassesEvent.TeleprompterPageTurn -> handleGlassesClick(app)
@@ -293,23 +310,81 @@ class GlassesForegroundService : Service() {
     /** A single temple click while the assistant (ours or Gemini) is doing something: stop it all, start nothing. */
     private var lastCaller: GlassesEvent.CallerInfo? = null
 
-    /** Past-call notes for the glasses' own call screen (0x0E/0x10), when the caller is known. */
+    @Volatile private var callActive = false
+    /** Whom the notes were last sent for during this call. */
+    private var shownFor: String? = null
+    private var pinJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Past-call notes on the lens. The caller comes from the glasses or, for outgoing and app calls, from the
+     * phone's own call notification. The glasses' call screen (0x0E/0x10) gets them first; when it refuses them,
+     * or the call is an app's (WhatsApp), they are kept as plain text until the call ends.
+     */
     private fun sendCallScreen(app: OpenMemoApp, why: String) {
-        val caller = lastCaller ?: return
         val s = app.settingsStore.settings.value
         if (!s.callNotes || s.callScreenMode == 2) return
-        val lines = app.callMemory.callScreenLines(caller.name, caller.number)
+        val seen = app.callMemory.currentCaller()
+        val fromGlasses = lastCaller
+        val name = fromGlasses?.name?.ifBlank { null } ?: seen?.name ?: fromGlasses?.number ?: return
+        val number = fromGlasses?.number?.ifBlank { null } ?: seen?.number.orEmpty()
+        val lines = app.callMemory.callScreenLines(name, number)
+        shownFor = name
         if (lines.isEmpty()) {
             app.transport.note("Call screen: nothing saved about this caller ($why)")
             return
         }
+        val appCall = app.callMemory.isAppCall()
         scope.launch {
-            val ack = app.transport.sendAckTracked(
-                MemoProtocol.callMemorySummary(caller.number, caller.name, lines, asLines = s.callScreenMode == 1), timeoutMs = 3000L
-            )
-            val status = ack?.bodyFields?.firstOrNull()?.asUint8()
-            app.transport.note("Call screen: sent ${lines.size} lines as ${if (s.callScreenMode == 1) "list" else "text"} ($why), glasses answered ${status ?: "nothing"}")
+            var refused = false
+            if (s.callScreenMode != 3) {
+                val ack = app.transport.sendAckTracked(
+                    MemoProtocol.callMemorySummary(number, name, lines, asLines = s.callScreenMode == 1), timeoutMs = 3000L
+                )
+                val status = ack?.bodyFields?.firstOrNull()?.asUint8()
+                refused = ack == null || status != null && status != 0
+                app.transport.note("Call screen: sent ${lines.size} lines as ${if (s.callScreenMode == 1) "list" else "text"} ($why), " +
+                    "glasses answered ${if (ack == null) "nothing" else status ?: "ok"}")
+            }
+            if (callActive && (refused || appCall || s.callScreenMode == 3)) pinCallNotes(app, name, lines)
         }
+    }
+
+    /** Keeps the notes on the lens as text while the call lasts (the glasses close an idle text view by themselves). */
+    private fun pinCallNotes(app: OpenMemoApp, name: String, lines: List<String>) {
+        if (pinJob?.isActive == true) return
+        app.transport.note("Call notes: kept on the lens as text")
+        pinJob = scope.launch {
+            delay(1_500L) // let the glasses draw their own call view first
+            while (callActive) {
+                app.transport.showTextOnGlasses(lines.joinToString("  "), name.take(20), useNotificationChannel = false)
+                delay(PIN_REFRESH_MS)
+            }
+        }
+    }
+
+    private fun unpinCallNotes(app: OpenMemoApp) {
+        val job = pinJob ?: return
+        pinJob = null
+        job.cancel()
+        app.transport.closeTextDisplay()
+    }
+
+    private var lowBatteryTold = false
+
+    /** Below 20% the glasses have about two and a half hours of recording left: say it on the lens and on the phone. */
+    private fun watchBattery(app: OpenMemoApp, percent: Int?) {
+        if (percent == null) return
+        if (percent > LOW_BATTERY + 10) lowBatteryTold = false
+        if (percent !in 1..LOW_BATTERY || lowBatteryTold) return
+        lowBatteryTold = true
+        val text = "Glasses at $percent%: charge them to keep recording"
+        app.transport.note(text)
+        scope.launch { runCatching { app.transport.showTextOnGlasses(text, "Battery", useNotificationChannel = true) } }
+        getSystemService(NotificationManager::class.java).notify(
+            BATTERY_NOTIF_ID,
+            NotificationCompat.Builder(this, CHANNEL_ID).setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle("Glasses battery low").setContentText(text).setAutoCancel(true).build()
+        )
     }
 
     private fun handleGlassesClick(app: OpenMemoApp) {

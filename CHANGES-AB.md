@@ -1,4 +1,4 @@
-# OpenMemo 0.9.3-ab: changes on top of upstream `main`
+# OpenMemo 0.9.4-ab: changes on top of upstream `main`
 
 Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed on a Galaxy A55; 0.2.1-ab is not tested on hardware yet.
 
@@ -6,6 +6,16 @@ Status: builds on GitHub Actions and the unit tests pass. 0.2.0-ab was installed
 - Call notes: a phone call recorded through the glasses is transcribed, summarized (Claude), and what stays pending with that
   person is remembered. When that person calls or is called, the lens shows the pending list. The assistant also knows these notes
   ("¿qué quedó pendiente con Juan?"). Switch: Settings → AI service → Call notes.
+- 0.9.4 (nothing gets lost; not tried on the glasses yet):
+  - The phone stays awake while the glasses record or a call is captured. On 22 Dec only 5.1 of 8.8 hours were captured and 10-minute parts stretched to 20. Each part now logs how much audio it got in how much time.
+  - Calls and meetings that fail to transcribe are tried again, also after an app restart. A bad key, missing billing or quota holds everything for an hour instead of discarding audio; audio the service truly rejects is kept.
+  - Calls get room for the better model's thinking, so short calls no longer come back empty; if it still ends early the cheap model tries.
+  - Notes: blocks and calls that could not be summarized are kept on disk and tried again every 10 minutes.
+  - The day's summary is written once, for the evening mail, with Claude Sonnet; opening the day earlier uses Haiku.
+  - Daily email: every call is listed (before, only the last one per person), late notes and calls go in the next mail, a missed mail is sent later, doubtful names and numbers go in POR VERIFICAR, and HORAS SIN NOTAS says which hours are missing and why. The mail server's name is now checked.
+  - Call notes: the caller also comes from the phone's call notification (outgoing and WhatsApp calls), name and number are saved together, and in WhatsApp calls the notes stay on the lens as text until you hang up.
+  - Settings, Glasses, Sound mode: Harman or Quiet (which number is which is a guess).
+  - Warning at 20% glasses battery. The monthly estimate counts calls and meetings. Map pictures are no longer logged. The unused ring remote and Gemini mirror were removed.
 - 0.9.3 (accuracy; not measured yet): the first daily email had names misheard and one claim turned around (62 clients London lost on price became "62 projects"). Transcription now gets the names and terms from About me for spelling, writes [inaudible] instead of guessing, has an output ceiling tied to the audio length and drops sentences repeated in a loop. About me has a box to paste many facts at once. Calls and meetings use Gemini 3.8 Flash; the all-day parts stay on Flash-Lite. Notes and the digest are told the transcript is imperfect: no joining of fragments, numbers keep the claim they belong to or are quoted literally, doubtful items carry (?).
 - 0.9.2: Daily email: a "Send to" field, so the mail can go to another address than the Gmail account that sends it.
 - 0.9.1: Seen in the 16 Dec log with 0.9.0: no link drops in 4 hours with the heartbeat (17 the same morning without it); Memo Memory parts arrive from the glasses and are transcribed. Fixed: two empty parts from 9 Dec were sent to Google every minute (about 100 rejected requests an hour); empty parts are now skipped, audio Google rejects is not asked again, and a refusal for quota or payment pauses calls and meetings for an hour too. New, not tested: past-call notes are sent to the glasses' own call screen (0x0E/0x10, the official "Call Memory assistant" packet; its exact format is inferred, so AI service has a choice "As text / As lines / Off"), when the glasses name the caller and again when the call is answered. New, not tested: a daily email after 21:00 with the day's summary, tasks, wishes, people and calls, through Gmail with an app password (Settings, recordings page, "Daily email"; "Send now" tests it).

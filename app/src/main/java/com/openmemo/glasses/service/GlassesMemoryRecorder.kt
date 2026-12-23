@@ -39,6 +39,43 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
     private val audioManager = context.getSystemService(android.media.AudioManager::class.java)
     /** A phone call's audio was captured (Ogg Opus [file], started at [startMs]). */
     var onCallRecorded: ((startMs: Long, file: File, durationMs: Long) -> Unit)? = null
+    /**
+     * While audio comes in the phone must not sleep: asleep it answers the glasses late and our own timers stretch
+     * (parts of 10 minutes took up to 20). Released by itself if nothing renews it.
+     */
+    private val wakeLock = context.getSystemService(android.os.PowerManager::class.java)
+        .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "OpenMemo:memory").apply { setReferenceCounted(false) }
+    @Volatile private var awakeSince = 0L
+
+    private fun stayAwake() {
+        val now = System.currentTimeMillis()
+        if (wakeLock.isHeld && now - awakeSince < AWAKE_RENEW_MS) return
+        awakeSince = now
+        runCatching { wakeLock.acquire(AWAKE_MS) }
+    }
+
+    private fun maySleep() {
+        if (!inCall && wakeLock.isHeld) runCatching { wakeLock.release() }
+    }
+
+    /** Time spent in each [MemoryState] since [takeMainState] was last asked. */
+    private val stateMs = LongArray(MemoryState.entries.size)
+    private var stateSince = System.currentTimeMillis()
+
+    private fun countState() = synchronized(stateMs) {
+        val now = System.currentTimeMillis()
+        stateMs[_state.value.ordinal] += now - stateSince
+        stateSince = now
+    }
+
+    /** The state the recorder was in most of the time since the last call. */
+    fun takeMainState(): String = synchronized(stateMs) {
+        countState()
+        val main = MemoryState.entries.maxByOrNull { stateMs[it.ordinal] } ?: MemoryState.OFF
+        stateMs.fill(0L)
+        main.name
+    }
+
     private val callsDir = (context.getExternalFilesDir("stored") ?: File(context.filesDir, "stored")).apply { mkdirs() }
     @Volatile private var inCall = false
     private var callWriter: OggOpusWriter? = null
@@ -177,6 +214,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
             callWriter = OggOpusWriter(file)
         }
         inCall = true
+        stayAwake()
         Log.i(TAG, "phone call started: capturing its audio")
         if (transport.status.value.state != ConnectionState.CONNECTED) return
         openChannel()
@@ -191,6 +229,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         transport.sendAckTracked(MemoProtocol.stopCallAudio())
         delay(2_000L) // last frames
         inCall = false
+        updateState()
         val (writer, file) = synchronized(lock) { (callWriter to callFile).also { callWriter = null; callFile = null } }
         writer?.close()
         val packets = writer?.packets ?: 0
@@ -201,12 +240,14 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
     }
 
     private fun updateState() {
+        countState()
         _state.value = when {
             !wanted -> MemoryState.OFF
             transport.status.value.state != ConnectionState.CONNECTED || !channel.isOpen -> MemoryState.CONNECTING
             glassesRecording -> MemoryState.RECORDING
             else -> MemoryState.WAITING
         }
+        if (_state.value == MemoryState.RECORDING || inCall) stayAwake() else maySleep()
     }
 
     private fun openChannel() {
@@ -219,6 +260,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
                 channel.run(address, onConnected = { if (wanted) scope.launch { enableRecording() } }) { bytes, n ->
                     parser.feed(bytes, n).forEach(::onFrame)
                     val callFrames = callParser.feed(bytes, n)
+                    if (inCall) stayAwake()
                     if (callFrames.isNotEmpty()) synchronized(lock) { callWriter?.let { w -> callFrames.forEach(w::write) } }
                 }
                 Log.i(TAG, "audio channel packet types seen: ${parser.seenTypes.entries.joinToString { "0x%02X=%d".format(it.key, it.value) }}")
@@ -241,6 +283,7 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
         val now = System.currentTimeMillis()
         if (now - lastFrameAt > 2_000L) Log.i(TAG, "audio batch arriving") // the glasses send in bursts
         lastFrameAt = now
+        if (glassesRecording) stayAwake()
         synchronized(lock) { writer?.write(frame) }
     }
 
@@ -253,6 +296,8 @@ class GlassesMemoryRecorder(context: Context, private val transport: GlassesTran
 
     private companion object {
         const val TAG = "OpenMemoMemory"
+        const val AWAKE_MS = 15 * 60_000L
+        const val AWAKE_RENEW_MS = 60_000L
     }
 }
 

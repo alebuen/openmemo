@@ -279,7 +279,7 @@ private fun formatHoursMinutes(ms: Long): String {
 private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
     if (!hasNotes || app.secretStore.dayAiKey().isEmpty()) return
     val st by remember(day) { app.dayDigests.state(day) }.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(day) { if (st.digest == null) app.dayDigests.refreshNow(day) }
+    androidx.compose.runtime.LaunchedEffect(day) { app.dayDigests.refreshIfStale(day) }
     val d = st.digest
     Row(verticalAlignment = Alignment.CenterVertically) {
         SectionLabel("My summary")
@@ -322,6 +322,16 @@ private fun DayDigestSection(app: OpenMemoApp, day: Long, hasNotes: Boolean) {
                         if (meta.isNotEmpty()) Text(meta, color = TextMuted, fontSize = 12.sp)
                     }
                 }
+            }
+        }
+    }
+    if (d.verify.isNotEmpty()) {
+        SectionLabel("To verify")
+        GroupCard {
+            d.verify.forEachIndexed { i, v ->
+                if (i > 0) RowDivider()
+                Text(v, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp),
+                    style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
             }
         }
     }

@@ -57,7 +57,6 @@ class AssistantController(
     private val turnGen = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var followUpTimer: kotlinx.coroutines.Job? = null
     /** Gemini's screen text for the lens, newest only, shown in order. */
-    private val mirrorText = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     private fun dropOlderAnswers() {
         turnGen.incrementAndGet()
@@ -75,10 +74,6 @@ class AssistantController(
     init {
         client.onEvent = ::onServiceEvent
         client.onServiceRequest = ::onServiceRequest
-        // The phone's assistant (Gemini) mirrored on the lens: what it heard and what it answers.
-        com.openmemo.glasses.service.AssistantMirror.onScreen = { text -> mirrorText.trySend(text) }
-        scope.launch { for (text in mirrorText) runCatching { player.showStatus("Gemini", text) } }
-        com.openmemo.glasses.service.AssistantMirror.note = { line -> transport.note(line) }
         recordings.onPartFinished = { meta, file, part, last, durationMs ->
             val s = settingsStore.settings.value
             if (s.uploadRecordings) uploads.enqueue(meta, file, part, last, durationMs)

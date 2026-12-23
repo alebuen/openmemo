@@ -126,35 +126,6 @@ class DirectAiParsingTest {
     }
 
     @Test
-    fun mirrorFindsTheMicButton() {
-        assertTrue(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Micrófono"))
-        assertTrue(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Use microphone"))
-        assertTrue(com.openmemo.glasses.service.AssistantMirror.isMicLabel("", "com.google.android.googlequicksearchbox:id/mic_button"))
-        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Abrir Gemini Live"))
-        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Detener micrófono"))
-        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Enviar"))
-        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Desactivar micrófono"))
-        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("", "com.google.android.googlequicksearchbox:id/dynamic_color_chip"))
-        assertFalse(com.openmemo.glasses.service.AssistantMirror.isMicLabel("Cómo hablar en público sin nervios y con seguridad total"))
-    }
-
-    @Test
-    fun mirrorPicksDictationThenConversation() {
-        val m = com.openmemo.glasses.service.AssistantMirror
-        val hint = com.openmemo.glasses.service.ScreenText("", clickable = true, editable = true)
-        val chrome = com.openmemo.glasses.service.ScreenText("Gemini puede cometer errores", clickable = false, editable = false)
-        val answer = com.openmemo.glasses.service.ScreenText("Llamando a Majo por WhatsApp", clickable = false, editable = false)
-        val button = com.openmemo.glasses.service.ScreenText("Compartir respuesta", clickable = true, editable = false)
-        assertNull(m.pick(listOf(hint, chrome, button)))
-        assertEquals("Llamando a Majo por WhatsApp", m.pick(listOf(hint, chrome, answer, button)))
-        val typing = com.openmemo.glasses.service.ScreenText("márcale a Majo", clickable = true, editable = true)
-        assertEquals("\u201Cmárcale a Majo\u201D", m.pick(listOf(typing, answer)))
-        val long = "palabra ".repeat(100).trim()
-        val shown = m.tail(long, 240)
-        assertTrue(shown.length <= 240 && shown.startsWith("\u2026") && shown.endsWith("palabra"))
-    }
-
-    @Test
     fun reconnectWaitsLongerEachTime() {
         val t = com.openmemo.glasses.bluetooth.GlassesTransport
         assertEquals(15_000L, t.retryDelayMs(0))
@@ -163,5 +134,70 @@ class DirectAiParsingTest {
         assertEquals(180_000L, t.retryDelayMs(4))
         assertEquals(180_000L, t.retryDelayMs(40))
         assertEquals(2, t.CANDIDATE_UUIDS.size)
+    }
+}
+
+class NothingGetsLostTest {
+    private val cloud = com.openmemo.glasses.ai.CloudSpeechToText
+
+    @Test
+    fun aBadKeyIsNotABadRecording() {
+        val key = "speech service HTTP 400: INVALID_ARGUMENT API key not valid. Please pass a valid API key."
+        assertTrue(cloud.refusesAccount(key))
+        assertFalse(cloud.rejectsAudio(key))
+        assertTrue(cloud.refusesAccount("speech service HTTP 400: FAILED_PRECONDITION User location is not supported"))
+        assertTrue(cloud.refusesAccount("speech service HTTP 429: RESOURCE_EXHAUSTED"))
+        val audio = "speech service HTTP 400: INVALID_ARGUMENT Request contains an invalid argument."
+        assertFalse(cloud.refusesAccount(audio))
+        assertTrue(cloud.rejectsAudio(audio))
+        assertFalse(cloud.rejectsAudio("speech service HTTP 503"))
+        assertFalse(cloud.rejectsAudio("timeout"))
+    }
+
+    @Test
+    fun theBetterModelHasRoomToThink() {
+        fun config(precise: Boolean): JSONObject {
+            val req = cloud.buildRequest(com.openmemo.glasses.data.SpeechProvider.GEMINI, "", "k", "auto", ByteArray(20_000), "a.ogg", "audio/ogg", precise = precise)
+            return JSONObject(okio.Buffer().also { req.body!!.writeTo(it) }.readUtf8()).getJSONObject("generationConfig")
+        }
+        assertTrue(config(true).getInt("maxOutputTokens") > 20_000)
+        assertEquals("low", config(true).getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertFalse(config(false).has("thinkingConfig"))
+    }
+
+    @Test
+    fun missingHoursSayWhy() {
+        val c = com.openmemo.glasses.service.DayCoverage
+        val min = 60_000L
+        val day = java.util.Calendar.getInstance().apply { set(2026, 11, 22, 8, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
+        fun part(from: Long, to: Long, audio: Long, state: String) = c.Stretch(day + from * min, day + to * min, audio * min, state)
+        val parts = listOf(
+            part(60, 70, 9, "RECORDING"), part(70, 80, 8, "RECORDING"),
+            part(80, 90, 0, "WAITING"), part(90, 125, 0, "WAITING"),
+            part(125, 165, 30, "RECORDING")
+        )
+        val text = c.parse(parts.joinToString("\n") { c.line(it) })
+        assertEquals(parts, text)
+        assertEquals(
+            listOf("08:00–09:00: " + c.NOT_RECORDING, "09:20–10:05: lentes sin usar", "10:05–10:45: " + c.WAITING_AUDIO),
+            c.gaps(text, listOf(day + 125 * min), day, day + 170 * min)
+        )
+    }
+
+    @Test
+    fun aCallTitleIsNotAName() {
+        val m = com.openmemo.glasses.ai.CallMemory
+        assertEquals("", m.realName("Llamada en curso"))
+        assertEquals("", m.realName("Ongoing call"))
+        assertEquals("Carla Mar", m.realName(" Carla Mar "))
+        assertTrue(m.isNumber("+52 55 0000 0000"))
+        assertFalse(m.isNumber("Taller 5500000000"))
+    }
+
+    @Test
+    fun speechStandsOutFromTheNoise() {
+        val b = com.openmemo.glasses.transcription.MemoryBudget
+        assertEquals(0f, b.speechShare(FloatArray(100) { 0.002f }))
+        assertEquals(0.3f, b.speechShare(FloatArray(100) { if (it < 30) 0.1f else 0.002f }), 0.001f)
     }
 }

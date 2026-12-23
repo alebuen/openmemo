@@ -74,7 +74,6 @@ enum class SettingsPage(val title: String) {
     HOME("Settings"),
     ABOUT_ME("About me"),
     STORAGE("Storage"),
-    RING_REMOTE("Ring remote"),
     GLASSES("Glasses"),
     AI_SERVICE("AI service"),
     RECORDINGS("Recordings"),
@@ -101,7 +100,6 @@ fun SettingsPageScreen(app: OpenMemoApp, page: SettingsPage, onOpen: (SettingsPa
                 SettingsPage.HOME -> SettingsHome(onOpen)
                 SettingsPage.ABOUT_ME -> AboutMeSettings(app)
                 SettingsPage.STORAGE -> StorageSettings(app)
-                SettingsPage.RING_REMOTE -> RingRemoteSettings()
                 SettingsPage.GLASSES -> GlassesSettings(app)
                 SettingsPage.AI_SERVICE -> AiServiceSettings(app)
                 SettingsPage.RECORDINGS -> RecordingSettings(app, onOpen)
@@ -311,6 +309,24 @@ private fun GlassesSettings(app: OpenMemoApp) {
         )
     }
 
+    val soundScope = rememberCoroutineScope()
+    SectionLabel("Sound")
+    GroupCard {
+        androidx.compose.runtime.LaunchedEffect(link.state) {
+            if (link.state == ConnectionState.CONNECTED && link.eqMode == null) app.transport.sendNoWait(MemoProtocol.queryDeviceStatus())
+        }
+        ChoiceRow("Sound mode", listOf(0, 1), link.eqMode ?: -1,
+            label = { when (it) { 0 -> "Harman (mode 0)"; 1 -> "Quiet (mode 1)"; -1 -> "Unknown"; else -> "Mode $it" } },
+            subtitle = "Which mode is which is my best guess: switch with music on and listen",
+            enabled = link.state == ConnectionState.CONNECTED) { v ->
+            displayApply.send(MemoProtocol.switchEqualizerMode(v))
+            soundScope.launch {
+                kotlinx.coroutines.delay(1_500L)
+                app.transport.sendNoWait(MemoProtocol.queryDeviceStatus()) // shows what the glasses really took
+            }
+        }
+    }
+
     SectionLabel("Display")
     GroupCard {
         SwitchRow("Wake on head-up", s.headUpWake) { v ->
@@ -443,8 +459,9 @@ private fun AiServiceSettings(app: OpenMemoApp) {
             app.settingsStore.update { it.copy(callNotes = v) }
         }
         RowDivider()
-        ChoiceRow("Notes on the glasses' call screen", listOf(0, 1, 2), s.callScreenMode,
-            label = { when (it) { 0 -> "As text"; 1 -> "As lines"; else -> "Off" } }) { v ->
+        ChoiceRow("Notes on the glasses' call screen", listOf(0, 1, 3, 2), s.callScreenMode,
+            label = { when (it) { 0 -> "As text"; 1 -> "As lines"; 3 -> "As plain text over the call"; else -> "Off" } },
+            subtitle = "WhatsApp and other app calls always get the plain text too, until you hang up") { v ->
             app.settingsStore.update { it.copy(callScreenMode = v) }
         }
         RowDivider()
@@ -671,7 +688,7 @@ private fun RecordingSettings(app: OpenMemoApp, onOpen: (SettingsPage) -> Unit) 
         }
         RowDivider()
         Text(
-            "Memo Memory this month: %.1f h sent, about %.2f of %.0f USD. Quiet parts are not sent; parts go out on Wi-Fi."
+            "This month: %.1f h sent (all-day, calls and meetings), about %.2f of %.0f USD (estimate). Quiet parts are not sent; all-day parts go out on Wi-Fi."
                 .format(com.openmemo.glasses.transcription.MemoryBudget.secondsThisMonth() / 3600.0,
                     com.openmemo.glasses.transcription.MemoryBudget.spentUsd(), com.openmemo.glasses.transcription.MemoryBudget.CAP_USD),
             color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)

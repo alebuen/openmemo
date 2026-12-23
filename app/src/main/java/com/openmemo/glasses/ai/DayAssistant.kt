@@ -44,8 +44,9 @@ object DayAssistant {
             "say who speaks. So: write only what the words clearly say. Never join separate fragments into a claim " +
             "nobody made. For every number, keep the claim it belongs to as it was said: what exactly it counts, and " +
             "whether it is a fact, an estimate, a goal or a plan; when the words don't make that clear, quote the " +
-            "phrase literally in quotation marks instead of interpreting it. Put (?) after a name, number or " +
-            "statement you are not sure of. Do not guess who said something. Spell names and brands as in what you " +
+            "phrase literally in quotation marks instead of interpreting it. When something is worth keeping but you " +
+            "are not sure of a name or number in it, put (?) right after that name or number, at most once per line; leave " +
+            "out what is unclear and would not matter. Do not guess who said something. Spell names and brands as in what you " +
             "know about the user when they sound alike."
 
     /** Blocking; run off the main thread. Returns the answer text. [timeline] is the user's view of the day, if any. */
@@ -86,9 +87,12 @@ object DayAssistant {
         "You keep the user's digest of their day from notes their smart glasses took, their timeline (meetings, people, " +
             "details they added, what they marked important or not) and their answers to your earlier questions. Answer " +
             "with JSON only: {\"summary\": string, \"tasks\": [{\"text\": string, \"time\": \"HH:mm\", \"who\": string}], " +
-            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}], \"wishes\": [string]}. " +
-            "The notes come from imperfect speech recognition. Keep every (?) and every literal quotation as they are; do not " +
-            "turn them into plain facts. Never merge two notes into a claim that neither makes, and keep plans, goals and " +
+            "\"people\": [{\"name\": string, \"about\": string}], \"questions\": [{\"q\": string, \"options\": [string]}], \"facts\": [{\"category\": \"ME|WORK|FAMILY|PEOPLE|PLACES|OTHER\", \"text\": string}], \"wishes\": [string], \"verify\": [string]}. " +
+            "The notes come from imperfect speech recognition; (?) marks what was not heard clearly. Keep summary, tasks, " +
+            "people and wishes to what is clear, without any (?): never turn a doubtful name or number into a plain fact, " +
+            "leave it out there or say it in general terms. Put the doubtful items that matter in verify, at most 8, each one " +
+            "short line with what was heard, the time and what to check; a task whose detail is doubtful goes in tasks in " +
+            "general terms and its detail in verify. Keep literal quotations as they are. Never merge two notes into a claim that neither makes, and keep plans, goals and " +
             "estimates worded as such. Prefer leaving something out to stating it wrongly. " +
             "wishes: things the user said they want, wish for, or would like to buy, do, visit or try some day (not tasks with a " +
             "date), each as one short line in the language it was said; none when nothing like that was said. " +
@@ -111,7 +115,9 @@ object DayAssistant {
         /** (category, text) facts about the user the AI learned; not stored with the digest. */
         val facts: List<Pair<String, String>> = emptyList(),
         /** Things the user said they want or would like to do some day. */
-        val wishes: List<String> = emptyList()
+        val wishes: List<String> = emptyList(),
+        /** Names and numbers that matter but were not heard clearly. */
+        val verify: List<String> = emptyList()
     ) {
         data class Question(val text: String, val options: List<String>)
         data class Task(val text: String, val time: String, val who: String)
@@ -119,11 +125,11 @@ object DayAssistant {
     }
 
     /** Blocking. Builds the digest from the day's notes, timeline and the user's answers ("Q: … A: …" lines). */
-    fun digest(apiKey: String, title: String, notes: String, timeline: String, answers: String, suggestedFacts: String): Digest {
+    fun digest(apiKey: String, title: String, notes: String, timeline: String, answers: String, suggestedFacts: String, light: Boolean = false): Digest {
         val content = "Day: $title\n\nTimeline:\n$timeline\n\nUser's answers to earlier questions:\n" +
             answers.ifBlank { "(none)" } + "\n\nFacts already suggested to the user or rejected by them:\n" +
             suggestedFacts.ifBlank { "(none)" } + "\n\nNotes:\n$notes"
-        val o = JSONObject(chat(apiKey, DIGEST_INSTRUCTIONS, content, json = true))
+        val o = JSONObject(chat(apiKey, DIGEST_INSTRUCTIONS, content, json = true, light = light))
         fun arr(name: String) = o.optJSONArray(name) ?: JSONArray()
         return Digest(
             summary = o.optString("summary"),
@@ -133,7 +139,8 @@ object DayAssistant {
                 .map { Digest.Person(it.optString("name"), it.optString("about")) } },
             questions = parseQuestions(arr("questions")),
             facts = arr("facts").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("category") to it.optString("text") } },
-            wishes = arr("wishes").let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } }
+            wishes = arr("wishes").let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } },
+            verify = arr("verify").let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } }
         )
     }
 
@@ -191,7 +198,7 @@ object DayAssistant {
         val system = instructions +
             (aboutMe.takeIf { it.isNotBlank() }?.let { "\n\nWhat you know about the user (use it for names, roles and context):\n$it" } ?: "") +
             (if (json) "\n\nAnswer with one JSON object and nothing else." else "")
-        val body = JSONObject().put("model", model).put("max_tokens", 4096).put("system", system)
+        val body = JSONObject().put("model", model).put("max_tokens", if (json) 12_000 else 4096).put("system", system)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
         val request = Request.Builder()
             .url("https://api.anthropic.com/v1/messages")

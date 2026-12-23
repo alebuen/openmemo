@@ -11,56 +11,99 @@ object AudioDecoder {
     const val SAMPLE_RATE = 16_000
 
     fun decode(file: File): FloatArray {
-        val extractor = MediaExtractor().apply { setDataSource(file.absolutePath) }
-        val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
-        extractor.selectTrack(track)
-        val format = extractor.getTrackFormat(track)
-        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
-        codec.configure(format, null, null, 0)
-        codec.start()
         // Converted to 16 kHz mono while decoding: a 20-minute part at 48 kHz would not fit in memory.
-        val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
-        var pcm = Mono16k(format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), format.getInteger(MediaFormat.KEY_SAMPLE_RATE), durationUs)
-        val info = MediaCodec.BufferInfo()
-        var inputDone = false
-        // Opus parts from the glasses all share one TOC byte; a damaged frame makes the decoder fail for good,
-        // so frames with another TOC are skipped (older parts have a few of them).
-        val isOpus = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS
-        var opusToc: Byte? = null
-        while (true) {
-            if (!inputDone) {
-                val inIndex = codec.dequeueInputBuffer(10_000)
-                if (inIndex >= 0) {
-                    val input = codec.getInputBuffer(inIndex)!!
-                    var size = extractor.readSampleData(input, 0)
-                    while (size >= 0 && isOpus && input.get(0) != (opusToc ?: input.get(0).also { opusToc = it })) {
-                        extractor.advance()
-                        size = extractor.readSampleData(input, 0)
-                    }
-                    if (size < 0) {
-                        codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        inputDone = true
-                    } else {
-                        codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
-                        extractor.advance()
-                    }
+        var pcm: Mono16k? = null
+        read(file) { chunk, channels, rate, durationUs ->
+            (pcm ?: Mono16k(channels, rate, durationUs).also { pcm = it }).add(chunk)
+        }
+        return pcm?.build() ?: FloatArray(0)
+    }
+
+    /** Loudness (RMS, 0..1) of each 30 ms of the file, without keeping its samples in memory. */
+    fun levels(file: File): FloatArray {
+        var out = FloatArray(32_768)
+        var count = 0
+        var sum = 0.0
+        var inFrame = 0
+        read(file) { chunk, channels, rate, _ ->
+            val frame = rate * LEVEL_MS / 1000
+            var i = 0
+            while (i + channels <= chunk.size) {
+                var mix = 0
+                for (c in 0 until channels) mix += chunk[i + c]
+                val v = mix / (channels * 32768.0)
+                sum += v * v
+                i += channels
+                if (++inFrame == frame) {
+                    if (count == out.size) out = out.copyOf(out.size * 2)
+                    out[count++] = Math.sqrt(sum / frame).toFloat()
+                    sum = 0.0
+                    inFrame = 0
                 }
             }
-            val outIndex = codec.dequeueOutputBuffer(info, 10_000)
-            if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                // Comes before the first output; the decoder may output another rate (Opus: 48 kHz).
-                pcm = Mono16k(codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT),
-                    codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE), durationUs)
-            } else if (outIndex >= 0) {
-                val buffer = codec.getOutputBuffer(outIndex)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                val chunk = ShortArray(buffer.remaining()).also { buffer.get(it) }
-                pcm.add(chunk)
-                codec.releaseOutputBuffer(outIndex, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-            }
         }
-        codec.stop(); codec.release(); extractor.release()
-        return pcm.build()
+        return out.copyOf(count)
+    }
+
+    const val LEVEL_MS = 30
+
+    /** Decodes [file] and hands over its 16-bit samples (interleaved) chunk by chunk. */
+    private fun read(file: File, onChunk: (chunk: ShortArray, channels: Int, rate: Int, durationUs: Long) -> Unit) {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+            extractor.selectTrack(track)
+            val format = extractor.getTrackFormat(track)
+            val decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
+            decoder.configure(format, null, null, 0)
+            decoder.start()
+            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            // Opus parts from the glasses all share one TOC byte; a damaged frame makes the decoder fail for good,
+            // so frames with another TOC are skipped (older parts have a few of them).
+            val isOpus = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS
+            var opusToc: Byte? = null
+            while (true) {
+                if (!inputDone) {
+                    val inIndex = decoder.dequeueInputBuffer(10_000)
+                    if (inIndex >= 0) {
+                        val input = decoder.getInputBuffer(inIndex)!!
+                        var size = extractor.readSampleData(input, 0)
+                        while (size >= 0 && isOpus && input.get(0) != (opusToc ?: input.get(0).also { opusToc = it })) {
+                            extractor.advance()
+                            size = extractor.readSampleData(input, 0)
+                        }
+                        if (size < 0) {
+                            decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            decoder.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIndex = decoder.dequeueOutputBuffer(info, 10_000)
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    // Comes before the first output; the decoder may output another rate (Opus: 48 kHz).
+                    channels = decoder.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    rate = decoder.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                } else if (outIndex >= 0) {
+                    val buffer = decoder.getOutputBuffer(outIndex)!!.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    val chunk = ShortArray(buffer.remaining()).also { buffer.get(it) }
+                    if (chunk.isNotEmpty()) onChunk(chunk, channels, rate, durationUs)
+                    decoder.releaseOutputBuffer(outIndex, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+        } finally {
+            codec?.let { c -> runCatching { c.stop() }; c.release() }
+            extractor.release()
+        }
     }
 
     /** Averages channels and resamples linearly to 16 kHz. */

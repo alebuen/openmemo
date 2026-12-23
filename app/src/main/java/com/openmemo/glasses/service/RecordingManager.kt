@@ -100,6 +100,9 @@ class RecordingManager(
         val active = f.readLines().mapNotNull { it.toLongOrNull() }.count { it in from..to }
         return (active * 100 / (to - from + 1)).toInt().coerceAtMost(100)
     }
+    /** A recorded call was filed: the moment to write down who it was with. */
+    var onCallFiled: ((meta: RecordingMeta) -> Unit)? = null
+
     /** Called for every finished part (upload it). */
     var onPartFinished: ((meta: RecordingMeta, file: File, part: Int, lastPart: Boolean, partDurationMs: Long) -> Unit)? = null
 
@@ -209,6 +212,7 @@ class RecordingManager(
         check(file.renameTo(target)) { "could not move ${file.name} into $id" }
         val meta = updateMeta(id) { it.copy(partCount = it.partCount + 1, durationMs = it.durationMs + durationMs, finished = call) }
         Log.i(TAG, "imported ${durationMs / 1000}s from the glasses into $id")
+        if (call) onCallFiled?.invoke(meta)
         onPartFinished?.invoke(meta, target, meta.partCount, call, durationMs)
     }
 
@@ -221,6 +225,26 @@ class RecordingManager(
     @Synchronized
     fun markPartTranscribed(recordingId: String, part: File) =
         File(File(rootDir, recordingId), TRANSCRIBED_LIST).appendText(part.name + "\n")
+
+    /** The speech service will not take this audio: don't send it again, and don't delete it. */
+    @Synchronized
+    fun markPartRejected(recordingId: String, part: File) {
+        markPartTranscribed(recordingId, part)
+        File(File(rootDir, recordingId), REJECTED_LIST).appendText(part.name + "\n")
+    }
+
+    private fun rejectedParts(recordingId: String): Set<String> =
+        File(File(rootDir, recordingId), REJECTED_LIST).takeIf { it.exists() }?.readLines()?.toSet().orEmpty()
+
+    fun wasRejected(recordingId: String) = rejectedParts(recordingId).isNotEmpty()
+
+    /** What Memo Memory captured on a day, part by part. */
+    fun coverage(dayId: String): List<DayCoverage.Stretch> =
+        File(dirOf(dayId), DayCoverage.FILE).takeIf { it.exists() }?.let { DayCoverage.parse(it.readText()) }.orEmpty()
+
+    /** Start times of a day's parts that still wait to be transcribed. */
+    fun waitingPartStarts(dayId: String): List<Long> = metaOf(dayId)?.let(::untranscribedParts).orEmpty()
+        .mapNotNull { it.nameWithoutExtension.substringAfter("part-").toLongOrNull() }
 
     /** Appends "[HH:mm] text" to a day's transcript (Memo Memory notes, part by part). */
     @Synchronized
@@ -344,6 +368,8 @@ class RecordingManager(
         var part = metaOf(rec.id)!!.partCount + 1
         var file = memoryFile(rec.id)
         glassesMemory.start(file)
+        glassesMemory.takeMainState()
+        var partStart = System.currentTimeMillis()
         while (true) {
             withTimeoutOrNull(chunkMs) { while (_active.value?.id == rec.id) wake.receive() }
             startNewDayIfNeeded(rec)
@@ -353,7 +379,12 @@ class RecordingManager(
                 file = memoryFile(rec.id)
                 glassesMemory.rotate(file)
             }
-            Log.i(TAG, "memory ${closedFile.name}: ${packets * 20 / 1000}s of audio")
+            val partEnd = System.currentTimeMillis()
+            val stretch = DayCoverage.Stretch(partStart, partEnd, packets * 20L, glassesMemory.takeMainState())
+            partStart = partEnd
+            runCatching { File(dirOf(rec.id).apply { mkdirs() }, DayCoverage.FILE).appendText(DayCoverage.line(stretch) + "\n") }
+            com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${closedFile.name} got ${stretch.audioMs / 1000}s of audio in " +
+                "${(stretch.endMs - stretch.startMs) / 1000}s (mostly ${stretch.state.lowercase()})")
             if (packets == 0) {
                 closedFile.delete()
             } else {
@@ -383,7 +414,7 @@ class RecordingManager(
         for (meta in _recordings.value) {
             val old = localParts(meta).filter { it.lastModified() < cutoff }
             val transcribed = when {
-                meta.kind == RecordingKind.ALL_DAY -> old - untranscribedParts(meta).toSet()
+                meta.kind == RecordingKind.ALL_DAY -> rejectedParts(meta.id).let { bad -> old.filter { it.name !in bad } } - untranscribedParts(meta).toSet()
                 meta.transcript != null -> old
                 else -> emptyList()
             }
@@ -533,6 +564,7 @@ class RecordingManager(
         /** Days to keep a day's raw transcript after its notes are made. */
         const val KEEP_RAW_TRANSCRIPT_DAYS = 7
         private const val TRANSCRIBED_LIST = "transcribed-parts.txt"
+        private const val REJECTED_LIST = "rejected-parts.txt"
         private const val MEDIA_LIST = "media.txt"
 
         /** Meetings are AAC (.m4a); all-day audio from the glasses is Ogg Opus (.ogg). */

@@ -196,11 +196,24 @@ class MemoNotificationListener : NotificationListenerService() {
         if (n.category != Notification.CATEGORY_CALL) return
         val app = application as? OpenMemoApp ?: return
         val who = n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-        val text = runCatching { app.callMemory.onCallNotification(who, sbn.key) }.getOrNull() ?: return
+        val text = runCatching { app.callMemory.onCallNotification(who, sbn.key, numberIn(n), sbn.packageName.orEmpty()) }.getOrNull() ?: return
         scope.launch {
             runCatching { app.transport.showTextOnGlasses(text, "Pendiente: $who", useNotificationChannel = true) }
         }
     }
+
+    /** The caller's phone number when the call notification carries it, else "". */
+    @Suppress("DEPRECATION")
+    private fun numberIn(n: Notification): String = runCatching {
+        val extras = n.extras ?: return ""
+        val people = extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST).orEmpty() +
+            listOfNotNull(extras.getParcelable<android.app.Person>("android.callPerson"))
+        people.firstNotNullOfOrNull { p -> p.uri?.takeIf { it.startsWith("tel:") } }
+            ?.let { android.net.Uri.decode(it.removePrefix("tel:")) }
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+                ?.takeIf { com.openmemo.glasses.ai.CallMemory.isNumber(it) }
+            ?: ""
+    }.getOrDefault("")
 
     private fun capture(sbn: StatusBarNotification, pushToGlasses: Boolean) {
         val app = application as? OpenMemoApp ?: return

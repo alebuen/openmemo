@@ -13,6 +13,8 @@ import java.util.Locale
 object MemoryBudget {
     /** Estimated price of one hour of audio on Gemini Flash-Lite (audio in + text out). */
     const val USD_PER_HOUR = 0.08
+    /** Estimated price of one hour of a call or meeting on the better model, which also thinks. */
+    const val PRECISE_USD_PER_HOUR = 0.40
     const val CAP_USD = 9.0
     /** A part with less speech than this (about 12 s in 10 min) is not sent. */
     const val MIN_SPEECH_SHARE = 0.02f
@@ -21,40 +23,33 @@ object MemoryBudget {
 
     private fun month() = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
 
-    @Synchronized
-    fun secondsThisMonth(): Long {
-        val f = file ?: return 0L
-        return runCatching {
-            val o = JSONObject(f.readText())
-            if (o.optString("month") == month()) o.optLong("seconds") else 0L
-        }.getOrDefault(0L)
+    private fun saved(): JSONObject? = file?.let { f ->
+        runCatching { JSONObject(f.readText()) }.getOrNull()?.takeIf { it.optString("month") == month() }
     }
 
     @Synchronized
-    fun add(seconds: Long) {
+    fun secondsThisMonth(): Long = saved()?.optLong("seconds") ?: 0L
+
+    /** Estimated spend this month: all-day parts, calls and meetings. */
+    @Synchronized
+    fun spentUsd(): Double = saved()?.let { it.optDouble("usd", it.optLong("seconds") / 3600.0 * USD_PER_HOUR) } ?: 0.0
+
+    /** [precise]: the audio went to the better, dearer model. */
+    @Synchronized
+    fun add(seconds: Long, precise: Boolean = false) {
         val f = file ?: return
+        val usd = spentUsd() + seconds / 3600.0 * (if (precise) PRECISE_USD_PER_HOUR else USD_PER_HOUR)
         val total = secondsThisMonth() + seconds
-        runCatching { f.writeText(JSONObject().put("month", month()).put("seconds", total).toString()) }
+        runCatching { f.writeText(JSONObject().put("month", month()).put("seconds", total).put("usd", usd).toString()) }
     }
-
-    fun spentUsd(): Double = secondsThisMonth() / 3600.0 * USD_PER_HOUR
 
     fun overCap(): Boolean = spentUsd() >= CAP_USD
 
-    /** Share (0..1) of 30 ms frames clearly louder than the part's own background noise. */
-    fun speechShare(samples: FloatArray, rate: Int = 16_000): Float {
-        val frame = rate * 30 / 1000
-        val frames = samples.size / frame
-        if (frames < 10) return 1f
-        val rms = FloatArray(frames)
-        for (i in 0 until frames) {
-            var sum = 0.0
-            val from = i * frame
-            for (k in from until from + frame) sum += samples[k] * samples[k]
-            rms[i] = Math.sqrt(sum / frame).toFloat()
-        }
-        val floor = rms.sortedArray()[frames / 10]
+    /** Share (0..1) of 30 ms frames ([rms] = their loudness) clearly louder than the part's own background noise. */
+    fun speechShare(rms: FloatArray): Float {
+        if (rms.size < 10) return 1f
+        val floor = rms.sortedArray()[rms.size / 10]
         val threshold = maxOf(floor * 3f, 0.004f)
-        return rms.count { it > threshold }.toFloat() / frames
+        return rms.count { it > threshold }.toFloat() / rms.size
     }
 }

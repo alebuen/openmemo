@@ -59,18 +59,35 @@ class TranscriptionManager(
         scope.launch {
             while (true) {
                 when (val job = nextJob()) {
-                    null -> kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { wake.receive() }
-                    is Job.Recording -> runJob(job.id)
-                    is Job.Part -> runPartJob(job.id, job.file)
+                    null -> kotlinx.coroutines.withTimeoutOrNull(IDLE_CHECK_MS) { wake.receive() }
+                    is Job.Recording -> {
+                        runCatching { runJob(job.id) }.onFailure { Log.w(TAG, "${job.id}: ${it.message}") }
+                        runningRecording = null
+                    }
+                    is Job.Part -> runCatching { runPartJob(job.id, job.file) }.onFailure { Log.w(TAG, "${job.file.name}: ${it.message}") }
                 }
             }
         }
     }
 
+    @Volatile private var runningRecording: String? = null
+    /** Recordings the user stopped: not picked up again on their own. */
+    private val cancelled = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    /** Failed jobs (recording id or part path): how often, and when they may run again. */
+    private val failures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val retryAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     fun enqueue(meta: RecordingMeta) {
-        if (_status.value[meta.id]?.startsWith("Transcribing") == true) return
-        setStatus(meta.id, "Waiting to transcribe")
-        add(Job.Recording(meta.id))
+        cancelled.remove(meta.id)
+        retryAt.remove(meta.id)
+        addRecording(meta.id)
+    }
+
+    private fun addRecording(id: String) {
+        val known = synchronized(pending) { runningRecording == id || pending.any { it is Job.Recording && it.id == id } }
+        if (known) { wake.trySend(Unit); return }
+        setStatus(id, "Waiting to transcribe")
+        add(Job.Recording(id))
     }
 
     private fun add(job: Job) {
@@ -83,9 +100,12 @@ class TranscriptionManager(
      * so what was just said shows up next even with a backlog of older days.
      */
     private fun nextJob(): Job? = synchronized(pending) {
-        if (System.currentTimeMillis() < holdUntilMs) return null // the service refused (quota, payment): wait
-        val job = pending.firstOrNull { it is Job.Recording }
-            ?: (if (partsAllowed()) pending.filterIsInstance<Job.Part>().maxByOrNull { partStartMs(it.file) } else null)
+        val now = System.currentTimeMillis()
+        if (now < holdUntilMs) return null // the service refused (quota, payment): wait
+        fun ready(key: String) = (retryAt[key] ?: 0L) <= now
+        val job = pending.firstOrNull { it is Job.Recording && ready(it.id) }
+            ?: (if (partsAllowed()) pending.filterIsInstance<Job.Part>().filter { ready(it.file.absolutePath) }.maxByOrNull { partStartMs(it.file) } else null)
+        if (job is Job.Recording) runningRecording = job.id
         job?.also { pending.remove(it) }
     }
 
@@ -102,14 +122,43 @@ class TranscriptionManager(
         if (queuedParts.add(file.absolutePath)) add(Job.Part(meta.id, file))
     }
 
-    /** Queues every Memo Memory part that isn't transcribed yet (the queue doesn't survive app restarts). */
+    /**
+     * Queues every Memo Memory part that isn't transcribed yet, and the calls and meetings of the last days
+     * that never got their text (the queue doesn't survive app restarts, and a request can fail).
+     */
     fun resumePending() {
         val s = settingsStore.settings.value
         if (!s.autoTranscribe || s.transcriptionEngine == TranscriptionEngine.OFF) return
         recordings.recordings.value.filter { it.kind == RecordingKind.ALL_DAY }.sortedBy { it.startedAtMs }.forEach { meta ->
             recordings.untranscribedParts(meta).forEach { enqueuePart(meta, it) }
         }
+        val since = System.currentTimeMillis() - RecordingManager.KEEP_AUDIO_DAYS * 24 * 3600_000L
+        recordings.recordings.value.filter {
+            it.kind != RecordingKind.ALL_DAY && it.finished && it.transcript == null && it.startedAtMs >= since &&
+                it.id != recordings.active.value?.id && it.id !in cancelled && !recordings.wasRejected(it.id) &&
+                recordings.localParts(it).isNotEmpty()
+        }.sortedBy { it.startedAtMs }.forEach { addRecording(it.id) }
     }
+
+    /** Notes a failed job: held an hour when the service refuses the account, else tried again, each time later. */
+    private fun failed(key: String, what: String, e: Throwable) {
+        val refused = com.openmemo.glasses.ai.CloudSpeechToText.refusesAccount(e.message)
+        val n = (failures[key] ?: 0) + 1
+        failures[key] = n
+        if (refused) {
+            holdUntilMs = System.currentTimeMillis() + 60 * 60_000L
+            log("the speech service refused (${e.message?.take(140)}); trying again in an hour (audio kept)")
+        } else {
+            val wait = (RETRY_MS shl (n - 1).coerceAtMost(6)).coerceAtMost(60 * 60_000L)
+            retryAt[key] = System.currentTimeMillis() + wait
+            log("$what failed (${e.message?.take(140)}); try ${n + 1} in ${wait / 60_000} min")
+        }
+        retryLater()
+    }
+
+    private fun worked(key: String) { failures.remove(key); retryAt.remove(key) }
+
+    private fun log(text: String) = runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Transcription: $text") }
 
     private fun runPartJob(id: String, file: File) {
         try {
@@ -127,20 +176,19 @@ class TranscriptionManager(
         val toCloud = s.transcriptionEngine == TranscriptionEngine.CLOUD
         var audioSec = file.length() / 2100 // Opus at 16 kbit/s
         if (toCloud) {
-            val samples = runCatching { AudioDecoder.decode(file) }.getOrNull()
-            if (samples == null && file.length() < 4000 || samples != null && samples.size < AudioDecoder.SAMPLE_RATE) {
+            val levels = runCatching { AudioDecoder.levels(file) }.getOrNull()
+            val ms = (levels?.size ?: 0).toLong() * AudioDecoder.LEVEL_MS
+            if (levels == null && file.length() < 4000 || levels != null && ms < 1_000L) {
                 // Nothing in it (a part cut short): sending it only earns an error, every minute, for ever.
-                runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} is empty, skipped") }
+                log("${file.name} is empty, skipped")
                 recordings.markPartTranscribed(id, file)
                 return
             }
-            if (samples != null) {
-                audioSec = (samples.size / AudioDecoder.SAMPLE_RATE).toLong()
-                val share = MemoryBudget.speechShare(samples)
+            if (levels != null) {
+                audioSec = ms / 1000
+                val share = MemoryBudget.speechShare(levels)
                 val quiet = share < MemoryBudget.MIN_SPEECH_SHARE
-                runCatching {
-                    com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} ${audioSec}s, speech ${(share * 100).toInt()}%" + if (quiet) " (quiet, not sent)" else "")
-                }
+                log("${file.name} ${audioSec}s, speech ${(share * 100).toInt()}%" + if (quiet) " (quiet, not sent)" else "")
                 if (quiet) {
                     recordings.markPartTranscribed(id, file)
                     return
@@ -152,6 +200,7 @@ class TranscriptionManager(
             else phone(id, listOf(file), s.transcriptionModelId, s.transcriptionLanguage, cancel)
         }.onSuccess { text ->
             if (toCloud) MemoryBudget.add(audioSec)
+            worked(file.absolutePath)
             setStatus(id, null)
             if (text.isNotBlank()) onBlockAdded?.invoke(id, recordings.appendTranscript(id, partStartMs(file), text.trim()))
             recordings.markPartTranscribed(id, file)
@@ -159,21 +208,11 @@ class TranscriptionManager(
         }.onFailure { e ->
             Log.w(TAG, "$id ${file.name} transcription failed: ${e.message}")
             setStatus(id, "Transcription failed: ${e.message}")
-            val http = Regex("HTTP (\\d{3})").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-            when (http) {
-                400, 413, 415, 422 -> {
-                    // The service rejects this audio itself; asking again changes nothing.
-                    runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} rejected (${e.message?.take(120)}), skipped; audio kept") }
-                    recordings.markPartTranscribed(id, file)
-                    return@onFailure
-                }
-                401, 402, 403, 429 -> {
-                    holdUntilMs = System.currentTimeMillis() + 60 * 60_000L
-                    runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: the speech service refused (HTTP $http); trying again in an hour (audio kept)") }
-                }
-                else -> runCatching { com.openmemo.glasses.data.DebugLog.line("APP", "Memory: ${file.name} failed: ${e.message?.take(120)}") }
-            }
-            if (e is java.io.IOException) retryLater()
+            if (com.openmemo.glasses.ai.CloudSpeechToText.rejectsAudio(e.message)) {
+                // The service rejects this audio itself; asking again changes nothing.
+                log("${file.name} rejected (${e.message?.take(140)}), skipped; audio kept")
+                recordings.markPartRejected(id, file)
+            } else failed(file.absolutePath, file.name, e)
         }
     }
 
@@ -194,6 +233,8 @@ class TranscriptionManager(
     private fun partStartMs(file: File) = file.nameWithoutExtension.substringAfter("part-").toLongOrNull() ?: file.lastModified()
 
     fun cancel(recordingId: String) {
+        cancelled.add(recordingId)
+        synchronized(pending) { pending.removeAll { it is Job.Recording && it.id == recordingId } }
         cancelCurrent?.set(true)
         setStatus(recordingId, null)
     }
@@ -210,6 +251,8 @@ class TranscriptionManager(
         runCatching { if (useCloud) cloud(id, parts, s.transcriptionCloud, s.transcriptionLanguage, precise = true) else phone(id, parts, s.transcriptionModelId, s.transcriptionLanguage, cancel) }
             .onSuccess { text ->
                 if (cancel.get()) return setStatus(id, null)
+                worked(id)
+                if (useCloud) MemoryBudget.add(meta.durationMs / 1000, precise = true)
                 recordings.attachTranscript(id, text.ifBlank { "(no speech found)" })
                 setStatus(id, null)
                 if (text.isNotBlank()) runCatching { onRecordingTranscribed?.invoke(meta, text) }
@@ -219,6 +262,11 @@ class TranscriptionManager(
             .onFailure { e ->
                 Log.w(TAG, "$id transcription failed: ${e.message}")
                 setStatus(id, "Transcription failed: ${e.message}")
+                if (cancel.get()) return@onFailure
+                if (com.openmemo.glasses.ai.CloudSpeechToText.rejectsAudio(e.message)) {
+                    log("$id rejected (${e.message?.take(140)}); audio kept")
+                    parts.forEach { recordings.markPartRejected(id, it) }
+                } else failed(id, id, e)
             }
     }
 
@@ -274,5 +322,6 @@ class TranscriptionManager(
         const val TAG = "OpenMemoTranscribe"
         const val DEFAULT_THREADS = 4
         const val RETRY_MS = 60_000L
+        const val IDLE_CHECK_MS = 60_000L
     }
 }
