@@ -170,7 +170,7 @@ class NothingGetsLostTest {
         val c = com.openmemo.glasses.service.DayCoverage
         val min = 60_000L
         val day = java.util.Calendar.getInstance().apply { set(2026, 11, 22, 8, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
-        fun part(from: Long, to: Long, audio: Long, state: String) = c.Stretch(day + from * min, day + to * min, audio * min, state)
+        fun part(from: Long, to: Long, audio: Long, state: String) = com.openmemo.glasses.service.DayCoverage.Stretch(day + from * min, day + to * min, audio * min, state)
         val parts = listOf(
             part(60, 70, 9, "RECORDING"), part(70, 80, 8, "RECORDING"),
             part(80, 90, 0, "WAITING"), part(90, 125, 0, "WAITING"),
